@@ -3,11 +3,11 @@ import { base44 } from "@/api/base44Client";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, Clock, Send, ShieldCheck, Trash2, Printer, Download } from "lucide-react";
+import { CheckCircle2, Clock, Send, ShieldCheck, Trash2, Printer, Download, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/AuthContext";
 import { useSingleFlightMutation } from "@/lib/useSingleFlightMutation";
-import { approveEvent, isApprovalTooLate, APPROVAL_TOO_LATE_MSG, TASKS_FAILED_MSG } from "@/lib/eventApproval";
+import { approveEvent, unapproveEvent, canEditApprovedEvent, isApprovalTooLate, APPROVAL_TOO_LATE_MSG, TASKS_FAILED_MSG } from "@/lib/eventApproval";
 import { canOverrideApprovalWindow } from "@/lib/officeUser";
 import ProducerEventPrint from "../producer/ProducerEventPrint";
 
@@ -24,6 +24,8 @@ export default function EventApprovalBar({ event, onDeleted }) {
   const canOverride = canOverrideApprovalWindow(user);
   const approved = !!event.producer_approved;
   const tooLate = isApprovalTooLate(event);
+  // Reopening an approval: the office account and Ronen only.
+  const canUnapprove = approved && !isProducer && (canOverride || canEditApprovedEvent(user));
   // The producer may delete only events not yet approved; the main users any.
   const canDelete = !isProducer || !approved;
 
@@ -51,6 +53,25 @@ export default function EventApprovalBar({ event, onDeleted }) {
     },
     onError: (err) => toast.error(err?.message || "שגיאה באישור האירוע"),
   });
+
+  const unapproveMutation = useSingleFlightMutation({
+    mutationFn: async () => {
+      if (!canUnapprove) throw new Error("אין הרשאה לביטול אישור");
+      return unapproveEvent(event);
+    },
+    onSuccess: () => {
+      invalidate();
+      toast.success("האישור בוטל, האירוע חזר להמתנה לאישור המפיק");
+    },
+    onError: (err) => toast.error(err?.message || "ביטול האישור נכשל"),
+  });
+
+  const handleUnapprove = () => {
+    if (unapproveMutation.isPending) return;
+    if (confirm(`לבטל את האישור של "${event.event_name}"?\nהאירוע יחזור להמתנה לאישור המפיק, וניתן יהיה לערוך שוב תפריט וכמויות. המשימות הממתינות של האירוע יימחקו וייווצרו מחדש באישור הבא.`)) {
+      unapproveMutation.mutate();
+    }
+  };
 
   const deleteMutation = useSingleFlightMutation({
     mutationFn: async () => {
@@ -124,6 +145,11 @@ export default function EventApprovalBar({ event, onDeleted }) {
         {!approved && tooLate && canOverride && (
           <Button size="sm" className="bg-amber-600 hover:bg-amber-700" disabled={approveMutation.isPending} onClick={handleOverride}>
             <ShieldCheck className="w-4 h-4 ml-1" /> אישור חריג
+          </Button>
+        )}
+        {canUnapprove && (
+          <Button size="sm" variant="outline" disabled={unapproveMutation.isPending} onClick={handleUnapprove}>
+            <Undo2 className="w-4 h-4 ml-1" /> ביטול אישור
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={() => setPrintMode("print")}>

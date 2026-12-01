@@ -24,6 +24,7 @@ import EmployeeHistoryDialog from "../components/tasks/EmployeeHistoryDialog";
 import { WAITERS_DEPARTMENT, isWaiterEmployee, orderAgenciesForDisplay } from "@/lib/staffingEngine";
 import { toast } from "sonner";
 import LoadingState from "@/components/utils/LoadingState";
+import { releaseRole, syncRoleEventTasks } from "@/lib/roleTaskSync";
 
 // Segmented either/or buttons used across the card (selected = filled green).
 const Seg = ({ active, onClick, children }) => (
@@ -118,10 +119,29 @@ export default function TaskEmployees() {
   // A waiter's name is copied onto their EventShift rows and locked
   // TipAllocation rows, so a rename is pushed there too — otherwise past
   // attendance and tips would keep showing the old name.
+  // A role moved onto or off an employee: take it off its previous holder
+  // (who stays, role-less) and move the role's pending tasks in upcoming
+  // events along with it.
+  const handOverRoles = async (beforeRoleId, saved) => {
+    const newRoleId = saved?.role_id || null;
+    if ((beforeRoleId || null) === newRoleId) return 0;
+    let moved = 0;
+    if (newRoleId) {
+      const prev = await releaseRole(newRoleId, employees, saved.id);
+      moved += (await syncRoleEventTasks(newRoleId, prev?.id || null, saved)).moved;
+    }
+    if (beforeRoleId) moved += (await syncRoleEventTasks(beforeRoleId, saved.id, null)).moved;
+    return moved;
+  };
+
+  const roleChangeToast = (moved) =>
+    moved > 0 ? ` (${moved} משימות באירועים הקרובים עודכנו)` : '';
+
   const updateEmployeeMutation = useSingleFlightMutation({
     mutationFn: async ({ id, data }) => {
       const before = employees.find(e => e.id === id);
       const updated = await base44.entities.TaskEmployee.update(id, data);
+      const moved = await handOverRoles(before?.role_id, updated);
       const newName = data.full_name?.trim();
       if (before && newName && newName !== before.full_name && (isWaiterEmployee(before) || isWaiterEmployee(updated))) {
         const shifts = await base44.entities.EventShift.filter({ worker_id: id });
@@ -133,24 +153,29 @@ export default function TaskEmployees() {
             .map(a => base44.entities.TipAllocation.update(a.id, { worker_name: newName }))
         );
       }
-      return updated;
+      return { updated, moved };
     },
-    onSuccess: () => {
+    onSuccess: ({ moved }) => {
       queryClient.invalidateQueries({ queryKey: ['taskEmployees'] });
+      queryClient.invalidateQueries({ queryKey: ['taskAssignments'] });
       queryClient.invalidateQueries({ queryKey: ['eventShifts'] });
       queryClient.invalidateQueries({ queryKey: ['monthShifts'] });
       queryClient.invalidateQueries({ queryKey: ['tipAllocations'] });
-      toast.success('עובד עודכן');
+      toast.success('עובד עודכן' + roleChangeToast(moved));
       setEditingId(null);
     },
     onError: (e) => toast.error(e.message || 'עדכון העובד נכשל'),
   });
 
   const createEmployeeMutation = useSingleFlightMutation({
-    mutationFn: (data) => base44.entities.TaskEmployee.create(data),
-    onSuccess: () => {
+    mutationFn: async (data) => {
+      const created = await base44.entities.TaskEmployee.create(data);
+      return { moved: await handOverRoles(null, created) };
+    },
+    onSuccess: ({ moved }) => {
       queryClient.invalidateQueries({ queryKey: ['taskEmployees'] });
-      toast.success('עובד נוצר');
+      queryClient.invalidateQueries({ queryKey: ['taskAssignments'] });
+      toast.success('עובד נוצר' + roleChangeToast(moved));
       setEditingId(null);
     },
     onError: (e) => toast.error(e.message || 'יצירת העובד נכשלה'),
@@ -226,13 +251,15 @@ export default function TaskEmployees() {
   const handleSave = (id) => {
     if (createEmployeeMutation.isPending || updateEmployeeMutation.isPending) return; // already saving
     let dataToSave = { ...editForm };
-    // Validate unique role
+    // A role has one holder: picking a taken role moves it here, after
+    // confirming — the previous holder stays, just without the role.
     if (dataToSave.role_id) {
-      const roleTaken = employees.some(e => e.is_active && e.role_id === dataToSave.role_id && e.id !== id);
-      if (roleTaken) {
-        toast.error('תפקיד זה כבר מוקצה לעובד אחר');
-        return;
-      }
+      const holder = employees.find(e => e.is_active && e.role_id === dataToSave.role_id && e.id !== id);
+      if (holder && !window.confirm(
+        `התפקיד "${dataToSave.role_name}" משויך כרגע ל${holder.full_name}.\n` +
+        `להעביר אותו ל${dataToSave.full_name || 'העובד הזה'}?\n\n` +
+        `${holder.full_name} לא נמחק, רק יישאר בלי תפקיד. משימות התפקיד באירועים הקרובים יעברו למחזיק החדש.`
+      )) return;
     }
     // A role pins the department to the role's; without one, the category
     // picked on the card stands.
@@ -497,10 +524,10 @@ export default function TaskEmployees() {
               <SelectContent>
                 <SelectItem value="__none__">ללא תפקיד</SelectItem>
                 {roles.filter(r => r.is_active && (!editForm.department_id || r.department_id === editForm.department_id)).map(role => {
-                  const taken = employees.some(e => e.is_active && e.role_id === role.id && e.id !== excludeEmployeeId);
+                  const holder = employees.find(e => e.is_active && e.role_id === role.id && e.id !== excludeEmployeeId);
                   return (
-                    <SelectItem key={role.id} value={role.id} disabled={taken}>
-                      {role.role_name} ({role.department_name || '-'}){taken ? ' ✓' : ''}
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.role_name} ({role.department_name || '-'}){holder ? ` · אצל ${holder.full_name}` : ''}
                     </SelectItem>
                   );
                 })}

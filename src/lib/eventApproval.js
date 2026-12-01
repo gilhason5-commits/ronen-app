@@ -25,6 +25,22 @@ export async function approveEvent(event) {
   }
 }
 
+// Reopens an approved event (e.g. the producer approved by mistake): it goes
+// back to waiting for the producer, so guest counts, serving type and menu
+// are editable again. Its pending tasks are removed so no reminders go out
+// for an unapproved event; approving again recreates them from the current
+// role holders. Tasks already done / reported stay as history.
+export async function unapproveEvent(event) {
+  const tasks = await base44.entities.TaskAssignment.filter({ event_id: event.id });
+  const pending = tasks.filter((t) => ["PENDING", "pending"].includes(t.status));
+  await Promise.all(pending.map((t) => base44.entities.TaskAssignment.delete(t.id)));
+  await base44.entities.Event.update(event.id, {
+    producer_approved: false,
+    status: "producer_draft",
+  });
+  return { removedTasks: pending.length };
+}
+
 // Once an event is approved, purchasing/staffing are planned off its guest
 // counts and its menu, so for everyone: the guest counts are frozen, and the
 // serving type (which decides the whole menu) can no longer change.

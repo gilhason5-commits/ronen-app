@@ -22,6 +22,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { syncRoleEventTasks } from "@/lib/roleTaskSync";
 
 // Paused employees are tracked in AppSetting rows keyed `paused_employee:<id>`.
 // Using the existing key/value table avoids a schema migration; the scheduler
@@ -110,7 +111,21 @@ export default function RoleEditDialog({ open, onClose, roleId, roleName, curren
             department_id: role?.department_id || null,
             department_name: role?.department_name || "",
           });
+          // The role the new holder gave up is left without anyone.
+          if (newEmployee?.role_id && newEmployee.role_id !== roleId) {
+            await syncRoleEventTasks(newEmployee.role_id, newEmpId, null);
+          }
         }
+        // Event tasks of upcoming events follow the role to its new holder.
+        await syncRoleEventTasks(roleId, currentEmployeeId, newEmployee);
+      }
+
+      // "ללא עובד": free the slot. The employee stays (not deleted), just
+      // without the role; the role's upcoming event tasks are left
+      // unassigned. Their recurring tasks stay theirs.
+      if (currentEmployeeId && !newEmpId && roleId) {
+        await base44.entities.TaskEmployee.update(currentEmployeeId, { role_id: null, role_name: "" });
+        await syncRoleEventTasks(roleId, currentEmployeeId, null);
       }
 
       // 2. Toggle pause via the AppSetting row keyed by the (possibly new)
