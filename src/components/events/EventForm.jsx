@@ -890,7 +890,7 @@ export default function EventForm({ event, onClose, producerMode = false, initia
             event={event}
             eventDishes={eventDishes}
             dishes={dishes}
-            categories={categories}
+            categories={allCategories.filter((cat) => cat.event_type === formData.event_type)}
             ingredients={printIngredients}
             ingredientCategories={ingredientCategories}
             specialIngredients={specialIngredients}

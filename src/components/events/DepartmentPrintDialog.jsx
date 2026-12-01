@@ -11,6 +11,7 @@ import { specialIngredientBatchSize } from "@/lib/specialIngredientYield";
 import { rowQtyInSystemUnits } from "@/lib/recipeQty";
 import { calculateAdultPortions } from "@/lib/dinerCount";
 import { explicitDishQty, isExplicitQtyMode, qtyModeLabel } from "@/lib/plannedDishQty";
+import { getFixedEventDishes, getFixedItemEventQty } from "@/lib/fixedEventItems";
 
 const DEPARTMENTS = {
   hot_kitchen: 'מטבח חם',
@@ -23,7 +24,7 @@ const DEPARTMENTS = {
 const MAIN_DEPARTMENTS = ['hot_kitchen', 'cold_kitchen', 'pastry'];
 const SUPPORT_DEPARTMENTS = ['fish', 'fruits_vegetables'];
 
-// Map ingredient categories to support departments
+// Map ingredient categories to מדורים (fish, fruits & vegetables)
 const CATEGORY_TO_SUPPORT_DEPT = {
   'דגים': 'fish',
   'פירות וירקות': 'fruits_vegetables',
@@ -114,11 +115,21 @@ export default function DepartmentPrintDialog({
   // "5 מנות ראשונות" cut — applied live like the event-level reduction.
   const fcCut = firstCourseCut(event, eventDishes, dishes, categories);
 
+  // Fixed per-event items (outside the dish tree) join the sheets like any
+  // menu dish: by the dish's department and its ingredients' מדור.
+  const fixedDishes = getFixedEventDishes(event?.event_type, dishes, categories);
+  const fixedIds = new Set(fixedDishes.map(d => d.id));
+  const dishLines = [
+    ...(eventDishes || []).filter(ed => !fixedIds.has(ed.dish_id)),
+    ...fixedDishes.map(d => ({ dish_id: d.id, isFixedItem: true })),
+  ];
+
   const getEffectivePlannedQty = (eventDish) => {
     // Always calculate from source (guest count × serving % × portion factor),
     // then apply the event-level food reduction (פחת).
     const dish = dishes.find(d => d.id === eventDish.dish_id);
     if (!dish) return 0;
+    if (eventDish.isFixedItem) return getFixedItemEventQty(dish, event);
     const explicitQty = explicitDishQty(dish, event);
     if (explicitQty != null) return explicitQty;
     const guestCount = event?.guest_count || 0;
@@ -150,6 +161,24 @@ export default function DepartmentPrintDialog({
     return null;
   };
 
+  const siHasComponentsInDept = (si, deptKey) =>
+    (si.components || []).some(comp => {
+      const compIngredient = ingredients.find(i => i.id === comp.ingredient_id);
+      return getIngredientSupportDept(compIngredient) === deptKey;
+    });
+
+  // A dish goes out to a main department by its own assignment, and to a
+  // מדור when one of its ingredients (or sub-dish components) belongs there.
+  const dishInDept = (dish, deptKey) => {
+    if (MAIN_DEPARTMENTS.includes(deptKey)) return dish.operations_department === deptKey;
+    return (dish.ingredients || []).some(ing => {
+      const ingredient = ingredients.find(i => i.id === ing.ingredient_id);
+      if (getIngredientSupportDept(ingredient) === deptKey) return true;
+      const si = specialIngredients.find(s => s.id === ing.ingredient_id);
+      return !!si && siHasComponentsInDept(si, deptKey);
+    });
+  };
+
   const getDepartmentData = (deptKey) => {
     const isMainDept = MAIN_DEPARTMENTS.includes(deptKey);
     const isSupportDept = SUPPORT_DEPARTMENTS.includes(deptKey);
@@ -161,37 +190,13 @@ export default function DepartmentPrintDialog({
     const specialIngredientNeeds = {}; // specialIngId -> { totalQtyNeeded, batchSize, dishes: [{dishName, qtyNeeded}] }
 
     // First pass: gather all special ingredient demands
-    // Also check if special ingredients have components relevant to support departments
-    const siHasRelevantComponents = (si) => {
-      if (!isSupportDept) return false;
-      return (si.components || []).some(comp => {
-        const compIngredient = ingredients.find(i => i.id === comp.ingredient_id);
-        return getIngredientSupportDept(compIngredient) === deptKey;
-      });
-    };
-
-    eventDishes.forEach(eventDish => {
+    dishLines.forEach(eventDish => {
       const effectiveQty = getEffectivePlannedQty(eventDish);
       if (!effectiveQty || effectiveQty <= 0) return;
       const dish = dishes.find(d => d.id === eventDish.dish_id);
       if (!dish) return;
 
-      let includeDish = false;
-      if (isMainDept) {
-        if (dish.operations_department === deptKey) includeDish = true;
-      }
-      if (isSupportDept && dish.ingredients) {
-        const hasRelevantIngredient = dish.ingredients.some(ing => {
-          const ingredient = ingredients.find(i => i.id === ing.ingredient_id);
-          if (getIngredientSupportDept(ingredient) === deptKey) return true;
-          // Also check if a special ingredient has components in this dept
-          const si = specialIngredients.find(s => s.id === ing.ingredient_id);
-          if (si && siHasRelevantComponents(si)) return true;
-          return false;
-        });
-        if (hasRelevantIngredient) includeDish = true;
-      }
-      if (!includeDish) return;
+      if (!dishInDept(dish, deptKey)) return;
 
       (dish.ingredients || []).forEach(ing => {
         const si = specialIngredients.find(s => s.id === ing.ingredient_id);
@@ -250,28 +255,14 @@ export default function DepartmentPrintDialog({
     }
 
     // Second pass: build dish data
-    eventDishes.forEach(eventDish => {
+    dishLines.forEach(eventDish => {
       const effectiveQty = getEffectivePlannedQty(eventDish);
       if (!effectiveQty || effectiveQty <= 0) return;
       
       const dish = dishes.find(d => d.id === eventDish.dish_id);
       if (!dish) return;
 
-      let includeDish = false;
-      if (isMainDept) {
-        if (dish.operations_department === deptKey) includeDish = true;
-      }
-      if (isSupportDept && dish.ingredients) {
-        const hasRelevantIngredient = dish.ingredients.some(ing => {
-          const ingredient = ingredients.find(i => i.id === ing.ingredient_id);
-          if (getIngredientSupportDept(ingredient) === deptKey) return true;
-          const si = specialIngredients.find(s => s.id === ing.ingredient_id);
-          if (si && siHasRelevantComponents(si)) return true;
-          return false;
-        });
-        if (hasRelevantIngredient) includeDish = true;
-      }
-      if (!includeDish) return;
+      if (!dishInDept(dish, deptKey)) return;
 
       const dishIngredients = [];
       const dishSpecialIngredients = [];
@@ -377,7 +368,7 @@ export default function DepartmentPrintDialog({
       const servingPct = dish.serving_percentage ?? 100;
       const wPct = eventWastePct(guestCount);
       const friday = isFridayEvent(event);
-      const cutFactor = fcCut.factorOf(eventDish);
+      const cutFactor = eventDish.isFixedItem ? 1 : fcCut.factorOf(eventDish);
       const tailNotes = [
         wPct > 0 ? `הפחתת כמות לאירוע גדול ${wPct * 100}%` : '',
         friday ? `תוספת יום שישי ${FRIDAY_EXTRA_PCT * 100}%` : '',
@@ -387,7 +378,9 @@ export default function DepartmentPrintDialog({
         ? ` × ${eventWasteFactor(event, cutFactor)} (${tailNotes}) = ${effectiveQty}`
         : '';
       let calcBreakdown = '';
-      if (isExplicitQtyMode(dish)) {
+      if (eventDish.isFixedItem) {
+        calcBreakdown = `פריט קבוע, ${qtyModeLabel(dish)} ⇒ ${effectiveQty}`;
+      } else if (isExplicitQtyMode(dish)) {
         calcBreakdown = `${qtyModeLabel(dish)} ⇒ ${effectiveQty}`;
       } else if (dish.preparation_mass_grams && dish.portion_size_grams) {
         const portionsPerPrep = dish.preparation_mass_grams / dish.portion_size_grams;
@@ -775,6 +768,18 @@ export default function DepartmentPrintDialog({
 
   const allDepartments = [...MAIN_DEPARTMENTS, ...SUPPORT_DEPARTMENTS];
 
+  // Dishes and fixed items that reach no sheet: no department on the dish
+  // and no ingredient in a מדור. Listed so they are not silently dropped.
+  const unassigned = dishLines
+    .map(line => {
+      const dish = dishes.find(d => d.id === line.dish_id);
+      const qty = dish ? getEffectivePlannedQty(line) : 0;
+      return dish && qty > 0 && !allDepartments.some(k => dishInDept(dish, k))
+        ? { id: dish.id, name: dish.name, qty, isFixedItem: !!line.isFixedItem }
+        : null;
+    })
+    .filter(Boolean);
+
   const eventHasFirstCourse = (eventDishes || []).some(ed => {
     const d = dishes.find(x => x.id === ed.dish_id);
     return d && isFirstCourseDish(d);
@@ -817,7 +822,7 @@ export default function DepartmentPrintDialog({
           </div>
 
           <div className="space-y-2">
-            <h4 className="font-semibold text-stone-700">מחלקות תמיכה:</h4>
+            <h4 className="font-semibold text-stone-700">מדורים:</h4>
             <div className="grid grid-cols-1 gap-2">
               {SUPPORT_DEPARTMENTS.map(deptKey => {
                 const deptData = getDepartmentData(deptKey);
@@ -838,6 +843,26 @@ export default function DepartmentPrintDialog({
               })}
             </div>
           </div>
+
+          {unassigned.length > 0 && (
+            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3">
+              <h4 className="font-semibold text-amber-900">ללא שיוך, לא יוצאים לביצוע:</h4>
+              <ul className="space-y-1 text-sm text-stone-800">
+                {unassigned.map(item => (
+                  <li key={item.id} className="flex items-center justify-between gap-3">
+                    <span className="truncate">
+                      {item.name}
+                      {item.isFixedItem && <span className="text-xs text-stone-500 mr-2">פריט קבוע</span>}
+                    </span>
+                    <span className="shrink-0 text-stone-600">כמות: {formatNumber(item.qty)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-stone-600">
+                כדי שייצאו לביצוע: לשייך את המנה למחלקה, או רכיב שלה למדור
+              </p>
+            </div>
+          )}
 
           <div className="border-t pt-4 space-y-2">
             <Button
