@@ -23,9 +23,13 @@ function nowTime() {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-// Waiters start at 18:30 at every event; exceptions are edited by hand.
-function defaultWaiterClockIn() {
-  return "18:30";
+// Every worker starts one hour before the event; exceptions are edited by hand.
+// Without an event time, falls back to the given time.
+function defaultClockIn(event, fallback = "18:30") {
+  const m = /^(\d{1,2}):(\d{2})/.exec(event?.event_time || "");
+  if (!m) return fallback;
+  const mins = (Number(m[1]) * 60 + Number(m[2]) - 60 + 1440) % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -78,9 +82,8 @@ const MANAGER_ROLES = [
   { label: "מארחת", roleName: "מארחת" },
 ];
 
-// Managers start at 18:30 at every event; shown until someone edits it.
+// Managers: the default clock-in is shown until someone edits it.
 // Plan clock_in is only read on this page, so the fallback needs no backfill.
-const MANAGER_DEFAULT_CLOCK_IN = "18:30";
 
 function ManagerAttendanceSection({ event, rules, agencies, allEvents }) {
   const queryClient = useQueryClient();
@@ -133,7 +136,7 @@ function ManagerAttendanceSection({ event, rules, agencies, allEvents }) {
                   <td className="border border-slate-200 px-1.5 py-0.5 font-medium whitespace-nowrap">{plan.assigned_name || "—"}</td>
                   <td className="border border-slate-200 px-1.5 py-0.5 font-medium whitespace-nowrap">{role.label}</td>
                   <td className="border border-slate-200 p-0.5">
-                    <TimePicker value={plan.clock_in || MANAGER_DEFAULT_CLOCK_IN} onChange={(v) => updatePlan.mutate({ id: plan.id, data: { clock_in: v } })} />
+                    <TimePicker value={plan.clock_in || defaultClockIn(event)} onChange={(v) => updatePlan.mutate({ id: plan.id, data: { clock_in: v } })} />
                   </td>
                   <td className="border border-slate-200 p-0.5">
                     <TimePicker value={plan.clock_out} onChange={(v) => updatePlan.mutate({ id: plan.id, data: { clock_out: v } })} />
@@ -304,7 +307,7 @@ function AddWorkerDialog({ event, agency, employees, shifts, open, onOpenChange 
       worker_name: employee.full_name,
       agency_id: agency.id,
       agency_name: agency.name,
-      clock_in: defaultWaiterClockIn(event),
+      clock_in: defaultClockIn(event),
       is_substitute: isSubstitute,
       ...payFromEmployee(employee),
     }),
@@ -426,7 +429,7 @@ function AddKitchenWorkerDialog({ event, rosterMembers, employees, shifts, open,
         kitchen_member_id: member.id,
         source: "kitchen",
         role_name: member.station || "מטבח",
-        clock_in: nowTime(),
+        clock_in: defaultClockIn(event, nowTime()),
         ...payFromEmployee(employees.find((e) => e.id === member.employee_id)),
       });
     },
