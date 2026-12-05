@@ -391,7 +391,10 @@ const EventTableRow = React.memo(function EventTableRow({ event, rules, agencies
                 <div className="rounded border bg-white divide-y text-sm">
                   {[...staffing.ops, ...staffing.extras].map((o, i) => (
                     <div key={i} className="flex justify-between px-3 py-1.5">
-                      <span>{o.role_name}{o.special ? " (תוספת יום)" : ""}</span>
+                      <span>
+                        {o.role_name}{o.special ? " (תוספת יום)" : ""}
+                        {(o.start_time || o.end_time) && <span className="text-slate-500 mr-1 font-mono text-xs">{o.start_time || "?"}–{o.end_time || "?"}</span>}
+                      </span>
                       <span>{o.count || ""}</span>
                     </div>
                   ))}

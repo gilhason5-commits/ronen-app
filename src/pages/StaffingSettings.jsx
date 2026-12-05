@@ -81,6 +81,30 @@ function FormatChips({ value = [], onChange }) {
   );
 }
 
+// Waiter formula: one waiter per `ratio` guests, plus a fixed addition and up
+// to two small-event additions (params.tiers: under N guests → +M).
+const EMPTY_TIER = { under: null, add: null };
+function waiterEditState(params = {}) {
+  const tiers = [...(params.tiers || []), EMPTY_TIER, EMPTY_TIER].slice(0, 2);
+  return { ratio: params.ratio ?? null, plus: params.plus ?? null, tiers };
+}
+
+function WaiterRatioCell({ params = {} }) {
+  if (params.formula === "tables") return <span>לפי שולחנות</span>;
+  if (params.formula === "flipped") return <span>{params.ratio ?? 10} פחות מנהלים</span>;
+  return <span>{params.ratio ?? 10}</span>;
+}
+
+function WaiterTiersCell({ params = {} }) {
+  const tiers = (params.tiers || []).filter((t) => t.under != null && t.add != null);
+  if (!tiers.length) return <span>—</span>;
+  return (
+    <div className="space-y-0.5">
+      {tiers.map((t, i) => <div key={i}>פחות מ-{t.under}: +{t.add}</div>)}
+    </div>
+  );
+}
+
 // ---------- staffing rules tab ----------
 function StaffingRulesTab() {
   const { data: rules = [] } = useQuery({
@@ -91,12 +115,42 @@ function StaffingRulesTab() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({});
 
-  const startEdit = (r) => { setEditingId(r.id); setForm({ ...r }); };
+  const startEdit = (r) => {
+    setEditingId(r.id);
+    setForm({
+      ...r,
+      _waiter: waiterEditState(r.params || {}),
+      _hours: { start_time: r.params?.start_time || "", end_time: r.params?.end_time || "" },
+    });
+  };
   const save = () => {
-    const { id, created_date, updated_date, ...data } = form;
+    const { id, created_date, updated_date, _waiter, _hours, ...data } = form;
+    if (data.rule_type === "WAITER_FORMULA") {
+      if (!(_waiter.ratio > 0)) {
+        toast.error("חסר מספר סועדים למלצר");
+        return;
+      }
+      data.params = {
+        formula: "ratio_plus",
+        ratio: _waiter.ratio,
+        plus: _waiter.plus || 0,
+        tiers: _waiter.tiers.filter((t) => t.under != null && t.add != null),
+      };
+    }
+    if (data.rule_type === "OPS") {
+      const params = { ...(data.params || {}) };
+      for (const k of ["start_time", "end_time"]) {
+        const v = formatTimeDigits(_hours[k]);
+        if (v) params[k] = v; else delete params[k];
+      }
+      data.params = params;
+    }
     crud.update.mutate({ id: editingId, data });
     setEditingId(null);
   };
+  const setWaiter = (patch) => setForm({ ...form, _waiter: { ...form._waiter, ...patch } });
+  const setTier = (i, patch) =>
+    setWaiter({ tiers: form._waiter.tiers.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
 
   const groups = Object.keys(RULE_TYPE_LABELS).map((type) => ({
     type,
@@ -125,7 +179,16 @@ function StaffingRulesTab() {
                   {(type === "WAITER_FORMULA" || type === "REQUIRED_ROLE") && <th className="p-2">פורמט</th>}
                   {type !== "WAITER_FORMULA" && <th className="p-2">מסועדים</th>}
                   {type !== "WAITER_FORMULA" && <th className="p-2">עד</th>}
-                  <th className="p-2">כמות</th>
+                  {type === "WAITER_FORMULA" ? (
+                    <>
+                      <th className="p-2">סועדים למלצר</th>
+                      <th className="p-2">תוספת קבועה</th>
+                      <th className="p-2">תוספת לאירוע קטן</th>
+                    </>
+                  ) : (
+                    <th className="p-2">כמות</th>
+                  )}
+                  {type === "OPS" && <th className="p-2">שעות</th>}
                   <th className="p-2">הגעה (דק' לפני)</th>
                   <th className="p-2">הסבר</th>
                   <th className="p-2">פעיל</th>
@@ -175,9 +238,47 @@ function StaffingRulesTab() {
                           {editing ? <NumInput value={form.max_guests} onChange={(v) => setForm({ ...form, max_guests: v })} /> : (r.max_guests ?? "—")}
                         </td>
                       )}
-                      <td className="p-2">
-                        {editing ? <NumInput value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} /> : (r.quantity ?? "—")}
-                      </td>
+                      {type === "WAITER_FORMULA" ? (
+                        <>
+                          <td className="p-2">
+                            {editing ? <NumInput className="w-16" value={form._waiter.ratio} onChange={(v) => setWaiter({ ratio: v })} /> : <WaiterRatioCell params={r.params} />}
+                          </td>
+                          <td className="p-2">
+                            {editing ? <NumInput className="w-16" value={form._waiter.plus} onChange={(v) => setWaiter({ plus: v })} /> : (r.params?.plus ? `+${r.params.plus}` : "—")}
+                          </td>
+                          <td className="p-2 whitespace-nowrap">
+                            {editing ? (
+                              <div className="space-y-1">
+                                {form._waiter.tiers.map((t, i) => (
+                                  <div key={i} className="flex items-center gap-1 text-xs">
+                                    פחות מ-
+                                    <NumInput className="w-16" value={t.under} onChange={(v) => setTier(i, { under: v })} />
+                                    סועדים: +
+                                    <NumInput className="w-14" value={t.add} onChange={(v) => setTier(i, { add: v })} />
+                                  </div>
+                                ))}
+                              </div>
+                            ) : <WaiterTiersCell params={r.params} />}
+                          </td>
+                        </>
+                      ) : (
+                        <td className="p-2">
+                          {editing ? <NumInput value={form.quantity} onChange={(v) => setForm({ ...form, quantity: v })} /> : (r.quantity ?? "—")}
+                        </td>
+                      )}
+                      {type === "OPS" && (
+                        <td className="p-2 whitespace-nowrap">
+                          {editing ? (
+                            <div className="flex items-center gap-1">
+                              <Input className="h-8 w-16" placeholder="19:00" value={form._hours.start_time} onChange={(e) => setForm({ ...form, _hours: { ...form._hours, start_time: e.target.value } })} />
+                              –
+                              <Input className="h-8 w-16" placeholder="24:00" value={form._hours.end_time} onChange={(e) => setForm({ ...form, _hours: { ...form._hours, end_time: e.target.value } })} />
+                            </div>
+                          ) : (r.params?.start_time || r.params?.end_time)
+                            ? <span className="font-mono">{r.params.start_time || "?"}–{r.params.end_time || "?"}</span>
+                            : "—"}
+                        </td>
+                      )}
                       <td className="p-2">
                         {editing
                           ? <NumInput value={form.arrival_offset_minutes == null ? null : -form.arrival_offset_minutes} onChange={(v) => setForm({ ...form, arrival_offset_minutes: v == null ? null : -Math.abs(v) })} />

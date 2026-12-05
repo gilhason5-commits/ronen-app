@@ -109,6 +109,16 @@ export function computeRequiredRoles(event, rules) {
     }));
 }
 
+// Small-event additions on a waiter formula: params.tiers = [{under, add}].
+// Only the tightest matching tier applies (under 100 → +3 replaces the +2 of
+// under 150), so tiers never add up.
+export function waiterTierBonus(params, guests) {
+  const tiers = (params?.tiers || [])
+    .filter((t) => t && t.under != null && t.add != null)
+    .sort((a, b) => a.under - b.under);
+  return tiers.find((t) => guests < t.under)?.add || 0;
+}
+
 /**
  * Waiter count for an event by its staffing format.
  */
@@ -124,10 +134,10 @@ export function computeWaiters(event, rules, requiredRoles) {
   let count;
   switch (p.formula) {
     case 'ratio':
-      count = Math.ceil(guests / (p.ratio || 10));
+      count = Math.ceil(guests / (p.ratio || 10)) + waiterTierBonus(p, guests);
       break;
     case 'ratio_plus':
-      count = Math.ceil(guests / (p.ratio || 10)) + (p.plus || 0);
+      count = Math.ceil(guests / (p.ratio || 10)) + (p.plus || 0) + waiterTierBonus(p, guests);
       break;
     case 'flipped': {
       const managers = countedManagers(requiredRoles, p.exclude_roles || []);
@@ -169,6 +179,9 @@ export function computeOps(event, rules, allEvents = []) {
     role_name: r.role_name,
     count: r.quantity || 1,
     explanation: r.explanation,
+    // Fixed working hours, when the standard sets them (e.g. 19:00–24:00)
+    start_time: r.params?.start_time || null,
+    end_time: r.params?.end_time || null,
   }));
 
   // Special-day additions
