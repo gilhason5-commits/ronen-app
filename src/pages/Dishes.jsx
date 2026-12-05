@@ -11,6 +11,8 @@ import DishesList from "../components/dishes/DishesList";
 import DishDialog from "../components/dishes/DishDialog";
 import CategoryDialog from "../components/dishes/CategoryDialog";
 import SubCategoryDialog from "../components/dishes/SubCategoryDialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { useMenus, createMenu, MENUS_QUERY_KEY } from "@/lib/menus";
 
 export default function Dishes() {
   const [showDishDialog, setShowDishDialog] = useState(false);
@@ -26,7 +28,31 @@ export default function Dishes() {
   const [filterSubCategory, setFilterSubCategory] = useState("all");
   const [expandedCategoryId, setExpandedCategoryId] = useState(null);
   const [eventTypeFilter, setEventTypeFilter] = useState("serving");
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [newMenuName, setNewMenuName] = useState("");
   const queryClient = useQueryClient();
+  const menus = useMenus();
+
+  const addMenu = useMutation({
+    mutationFn: (name) => createMenu(name),
+    onSuccess: async (id) => {
+      await queryClient.invalidateQueries({ queryKey: MENUS_QUERY_KEY });
+      setEventTypeFilter(id);
+      setNewMenuOpen(false);
+      setNewMenuName("");
+      toast.success("התפריט נוסף");
+    },
+    onError: (e) => toast.error("הוספת התפריט נכשלה: " + e.message),
+  });
+  const submitNewMenu = () => {
+    const name = newMenuName.trim();
+    if (!name || addMenu.isPending) return;
+    if (menus.some((m) => m.label === name)) {
+      toast.error("כבר יש תפריט בשם הזה");
+      return;
+    }
+    addMenu.mutate(name);
+  };
   
   // Check URL params for edit mode
   const urlParams = new URLSearchParams(window.location.search);
@@ -239,7 +265,7 @@ export default function Dishes() {
   };
 
   const handlePrint = () => {
-    const eventTypeName = eventTypeFilter === 'serving' ? 'אירוע הגשה' : eventTypeFilter === 'wedding' ? 'אירוע הפוכה' : 'מסיבה';
+    const eventTypeName = menus.find((m) => m.value === eventTypeFilter)?.label || '';
     
     // Group dishes by category
     const dishesByCategory = categories.map(category => ({
@@ -322,11 +348,20 @@ export default function Dishes() {
         <div className="flex gap-2">
           <Tabs value={eventTypeFilter} onValueChange={setEventTypeFilter}>
             <TabsList>
-              <TabsTrigger value="serving">אירוע הגשה</TabsTrigger>
-              <TabsTrigger value="wedding">אירוע הפוכה</TabsTrigger>
-              <TabsTrigger value="party">מסיבה</TabsTrigger>
+              {menus.map((m) => (
+                <TabsTrigger key={m.value} value={m.value}>{m.label}</TabsTrigger>
+              ))}
             </TabsList>
           </Tabs>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setNewMenuOpen(true)}
+            className="print:hidden"
+            title="תפריט חדש"
+          >
+            <Plus className="w-4 h-4" />
+          </Button>
           <Button 
             variant="outline"
             onClick={handlePrint}
@@ -530,6 +565,30 @@ export default function Dishes() {
           onClose={() => setShowSubCategoryDialog(false)}
         />
       )}
+
+      <Dialog open={newMenuOpen} onOpenChange={(o) => { setNewMenuOpen(o); if (!o) setNewMenuName(""); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>תפריט חדש</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            placeholder="שם התפריט"
+            value={newMenuName}
+            onChange={(e) => setNewMenuName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") submitNewMenu(); }}
+          />
+          <DialogFooter>
+            <Button
+              onClick={submitNewMenu}
+              disabled={!newMenuName.trim() || addMenu.isPending}
+              className="bg-emerald-600 hover:bg-emerald-700"
+            >
+              הוסף תפריט
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

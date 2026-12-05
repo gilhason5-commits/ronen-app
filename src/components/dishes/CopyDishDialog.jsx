@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { useMenus } from "@/lib/menus";
 
-const MENUS = { serving: 'אירוע הגשה', wedding: 'אירוע הפוכה', party: 'מסיבה' };
 const NO_SUB = '__none__';
 
 // Fields that belong to the row, not the recipe — never copied.
@@ -38,6 +38,7 @@ function ChipPicker({ options, value, onChange }) {
 // Duplicates a dish (recipe, quantities, PDFs) into any menu, under a chosen
 // category + sub-category. The original is left untouched.
 export default function CopyDishDialog({ dish, allCategories = [], allSubCategories = [], open, onOpenChange }) {
+  const menus = useMenus();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [eventType, setEventType] = useState('serving');
@@ -70,7 +71,7 @@ export default function CopyDishDialog({ dish, allCategories = [], allSubCategor
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['dishes'] });
-      toast.success(`המנה שוכפלה ל${MENUS[eventType]}`);
+      toast.success(`המנה שוכפלה ל${menus.find((m) => m.value === eventType)?.label || 'תפריט'}`);
       onOpenChange(false);
     },
     onError: (e) => toast.error('שכפול המנה נכשל: ' + e.message),
@@ -92,7 +93,7 @@ export default function CopyDishDialog({ dish, allCategories = [], allSubCategor
             <Select value={eventType} onValueChange={(v) => { setEventType(v); setCategoryId(''); setSubCategoryId(NO_SUB); }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                {Object.entries(MENUS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
+                {menus.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
