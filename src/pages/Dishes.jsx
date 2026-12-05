@@ -265,7 +265,9 @@ export default function Dishes() {
   };
 
   const handlePrint = () => {
-    const eventTypeName = menus.find((m) => m.value === eventTypeFilter)?.label || '';
+    // Names typed by users go into raw HTML here, so escape them
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const eventTypeName = esc(menus.find((m) => m.value === eventTypeFilter)?.label || '');
     
     // Group dishes by category
     const dishesByCategory = categories.map(category => ({
@@ -300,13 +302,13 @@ export default function Dishes() {
     `;
     
     dishesByCategory.forEach(({ category, dishes: categoryDishes }) => {
-      printHTML += `<h2>${category.name}</h2>`;
+      printHTML += `<h2>${esc(category.name)}</h2>`;
       categoryDishes.forEach(dish => {
         printHTML += `
           <div class="dish">
-            <div class="dish-name">${dish.name}</div>
+            <div class="dish-name">${esc(dish.name)}</div>
             <div class="dish-cost">עלות: ₪${(dish.unit_cost || 0).toFixed(2)}</div>
-            ${dish.description ? `<div class="dish-description">${dish.description}</div>` : ''}
+            ${dish.description ? `<div class="dish-description">${esc(dish.description)}</div>` : ''}
           </div>
         `;
       });
@@ -317,9 +319,9 @@ export default function Dishes() {
       dishesWithoutCategory.forEach(dish => {
         printHTML += `
           <div class="dish">
-            <div class="dish-name">${dish.name}</div>
+            <div class="dish-name">${esc(dish.name)}</div>
             <div class="dish-cost">עלות: ₪${(dish.unit_cost || 0).toFixed(2)}</div>
-            ${dish.description ? `<div class="dish-description">${dish.description}</div>` : ''}
+            ${dish.description ? `<div class="dish-description">${esc(dish.description)}</div>` : ''}
           </div>
         `;
       });
