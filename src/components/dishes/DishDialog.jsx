@@ -194,8 +194,11 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
   const handleAddIngredient = () => {
     setFormData({
       ...formData,
-      ingredients: [{ ingredient_id: '', ingredient_name: '', qty: '', unit: '' }, ...formData.ingredients]
+      // _new keeps the row pinned to the top of the list while the card is open
+      ingredients: [{ ingredient_id: '', ingredient_name: '', qty: '', unit: '', _new: true }, ...formData.ingredients]
     });
+    // Rows shift down by one, so open searches follow their row
+    setSearchTerms(prev => Object.fromEntries(Object.entries(prev).map(([i, t]) => [Number(i) + 1, t])));
   };
 
   const handleRemoveIngredient = (index) => {
@@ -291,8 +294,10 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
     const dataToSave = {
       ...formData,
       unit_cost: calculateDishCost(validIngredients),
-      ingredients: validIngredients.map(ing => ({
+      ingredients: validIngredients.map(({ _new, ...ing }) => ({
         ...ing,
+        ingredient_name: (specialIngredients.find(si => si.id === ing.ingredient_id)
+          || ingredients.find(ri => ri.id === ing.ingredient_id))?.name || ing.ingredient_name,
         qty: typeof ing.qty === 'string' ? parseFloat(ing.qty) || 0 : (ing.qty || 0)
       }))
     };
@@ -315,6 +320,10 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
     if (u === 'unit' || u === 'units' || u === 'pcs') return 'יחידה';
     return unit;
   };
+
+  // Computed from the live ingredient data, so an ingredient edited from this
+  // card (כרטיס רכיב / כרטיס תת מנה) shows its new price here right away.
+  const liveUnitCost = calculateDishCost(formData.ingredients);
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
@@ -450,7 +459,13 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
                   }
                   return { item, originalIndex, itemCost };
                 })
-                .sort((a, b) => b.itemCost - a.itemCost)
+                // Rows added in this session stay on top (newest first); the rest by cost
+                .sort((a, b) => {
+                  const an = a.item._new ? 1 : 0, bn = b.item._new ? 1 : 0;
+                  if (an !== bn) return bn - an;
+                  if (an) return a.originalIndex - b.originalIndex;
+                  return b.itemCost - a.itemCost;
+                })
                 .map(({ item, originalIndex: index }) => {
                 // Check if it's a special ingredient first
                 const specialIngredient = specialIngredients.find(ing => ing.id === item.ingredient_id);
@@ -650,7 +665,7 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
               <div className="p-3 bg-stone-100 rounded-lg">
                 <div className="flex justify-between items-center">
                   <span className="font-semibold text-stone-900">עלות כוללת למנה:</span>
-                  <span className="text-xl font-bold text-stone-600">₪{(formData.unit_cost || 0).toFixed(2)}</span>
+                  <span className="text-xl font-bold text-stone-600">₪{liveUnitCost.toFixed(2)}</span>
                 </div>
               </div>
               
@@ -658,7 +673,7 @@ export default function DishDialog({ dish, eventType = 'serving', ingredients = 
                 <div className="p-3 bg-emerald-50 rounded-lg">
                   <div className="flex justify-between items-center">
                     <span className="font-semibold text-stone-900">מחיר לסועד (÷6):</span>
-                    <span className="text-xl font-bold text-emerald-600">₪{((formData.unit_cost || 0) / 6).toFixed(2)}</span>
+                    <span className="text-xl font-bold text-emerald-600">₪{(liveUnitCost / 6).toFixed(2)}</span>
                   </div>
                 </div>
               )}
