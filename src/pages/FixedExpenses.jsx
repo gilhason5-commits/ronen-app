@@ -454,9 +454,9 @@ export default function FixedExpenses() {
       <div className="border-2 border-stone-800 rounded-lg py-3 px-4 bg-white flex items-center justify-between flex-wrap gap-3 mt-4">
         <h2 className="text-2xl font-bold text-stone-900">הוצאות כלליות תלויות אירוע</h2>
         <div className="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-lg p-1">
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}><ChevronRight className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}><ChevronRight className="w-4 h-4" /></Button>
           <span className="text-sm font-medium w-28 text-center">{monthLabel}</span>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(-1)}><ChevronLeft className="w-4 h-4" /></Button>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => shiftMonth(1)}><ChevronLeft className="w-4 h-4" /></Button>
         </div>
       </div>
       <p className="text-xs text-stone-500 -mt-3">"מאושרים והושלמו" — רק אירועים מאושרים והושלמו בחודש הנבחר. "כל אירועי החודש" — כל האירועים במערכת בחודש, בכל סטטוס. הסכומים לפני מע״מ.</p>

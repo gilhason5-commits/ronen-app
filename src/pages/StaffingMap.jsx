@@ -1279,9 +1279,9 @@ export default function StaffingMap() {
           </Button>
           </>)}
           <div className="flex items-center gap-2 bg-white border border-stone-200 rounded-lg p-1">
-            <Button variant="ghost" size="icon" onClick={() => shift(1)}><ChevronRight className="w-4 h-4" /></Button>
+            <Button variant="ghost" size="icon" onClick={() => shift(-1)}><ChevronRight className="w-4 h-4" /></Button>
             <span className="font-medium w-32 text-center">{monthLabel}</span>
-            <Button variant="ghost" size="icon" onClick={() => shift(-1)}><ChevronLeft className="w-4 h-4" /></Button>
+            <Button variant="ghost" size="icon" onClick={() => shift(1)}><ChevronLeft className="w-4 h-4" /></Button>
           </div>
         </div>
       </div>

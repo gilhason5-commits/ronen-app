@@ -154,9 +154,9 @@ export default function ProfitabilitySummary({ events, period, isLoading = false
             ))}
           </div>
           <div className="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-lg p-1">
-            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => shift(1)}><ChevronRight className="w-3.5 h-3.5" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => shift(-1)}><ChevronRight className="w-3.5 h-3.5" /></Button>
             <span className="text-xs font-medium w-24 text-center">{periodLabel}</span>
-            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => shift(-1)}><ChevronLeft className="w-3.5 h-3.5" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => shift(1)}><ChevronLeft className="w-3.5 h-3.5" /></Button>
           </div>
           <Link to={createPageUrl("FixedExpenses")}>
             <Button variant="outline" size="sm">ניהול הוצאות ←</Button>

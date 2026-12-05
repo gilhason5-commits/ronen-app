@@ -333,10 +333,10 @@ export default function EventCalendar({ events = [], onEventClick, onCreateEvent
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="icon" onClick={navigatePrev}>
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4" />
             </Button>
             <Button variant="outline" size="icon" onClick={navigateNext}>
-              <ChevronRight className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4" />
             </Button>
             <Button variant="outline" size="sm" onClick={goToToday}>
               היום
