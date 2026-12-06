@@ -52,6 +52,49 @@ const Field = ({ label, children, className = '' }) => (
   </div>
 );
 
+// Waiter shift tracking: a hand-entered starting count, plus every shift on
+// the attendance page (EventShift, one per event) from the start date up to
+// today. Without a start date every recorded shift counts.
+function WaiterShiftTracking({ employeeId, initialCount, startDate, onChange }) {
+  const { data: shifts = [] } = useQuery({
+    queryKey: ["eventShifts", "worker", employeeId],
+    queryFn: () => base44.entities.EventShift.filter({ worker_id: employeeId }),
+    enabled: !!employeeId,
+  });
+  const today = new Date().toLocaleDateString("sv-SE");
+  const counted = new Set(
+    shifts
+      .filter((s) => s.event_date && s.event_date <= today && (!startDate || s.event_date >= startDate))
+      .map((s) => s.event_id)
+  ).size;
+  const initial = parseInt(initialCount, 10) || 0;
+  const fmt = (d) => d.split("-").reverse().join(".");
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
+        <Field label="כמות התחלתית">
+          <Input
+            type="number"
+            min="0"
+            step="1"
+            placeholder="משמרות לפני הספירה"
+            value={initialCount ?? ""}
+            onChange={(e) => onChange({ initial_shift_count: e.target.value === "" ? "" : Math.max(0, parseInt(e.target.value, 10) || 0) })}
+          />
+        </Field>
+        <Field label="סופרים מתאריך">
+          <Input type="date" value={startDate || ""} onChange={(e) => onChange({ shift_count_start_date: e.target.value })} />
+        </Field>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-stone-600">
+        <span>כמות התחלתית: {initial}</span>
+        <span>משמרות בנוכחות{startDate ? ` מ-${fmt(startDate)}` : ""} עד היום: {counted}</span>
+        <span className="text-base font-bold text-stone-900">סה״כ משמרות: {initial + counted}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function TaskEmployees() {
   const [activeTab, setActiveTab] = useState("employees");
   const [showDeptDialog, setShowDeptDialog] = useState(false);
@@ -305,6 +348,16 @@ export default function TaskEmployees() {
     if (dataToSave.travel_pay !== 'paid') dataToSave.travel_amount = null;
     for (const f of ['salary_basis', 'overtime_pay', 'recuperation_pay', 'vacation_pay', 'travel_pay']) {
       if (!dataToSave[f]) dataToSave[f] = null;
+    }
+    // Shift tracking (waiters): a starting count without a date counts the
+    // attendance shifts from today on.
+    if ('initial_shift_count' in dataToSave || 'shift_count_start_date' in dataToSave) {
+      const n = parseInt(dataToSave.initial_shift_count, 10);
+      dataToSave.initial_shift_count = Number.isFinite(n) && n >= 0 ? n : null;
+      dataToSave.shift_count_start_date = dataToSave.shift_count_start_date || null;
+      if (dataToSave.initial_shift_count != null && !dataToSave.shift_count_start_date) {
+        dataToSave.shift_count_start_date = new Date().toLocaleDateString('sv-SE');
+      }
     }
     if (id === 'new') {
       createEmployeeMutation.mutate(dataToSave);
@@ -569,6 +622,17 @@ export default function TaskEmployees() {
           )}
         </div>
       </Section>
+
+      {editIsWaiter && (
+        <Section title="מעקב משמרות">
+          <WaiterShiftTracking
+            employeeId={excludeEmployeeId}
+            initialCount={editForm.initial_shift_count}
+            startDate={editForm.shift_count_start_date}
+            onChange={(patch) => setEditForm({ ...editForm, ...patch })}
+          />
+        </Section>
+      )}
 
       <Section title="תנאי העסקה">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
