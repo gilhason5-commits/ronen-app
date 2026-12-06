@@ -11,13 +11,18 @@ export function isApprovalTooLate(event) {
 // Marks the event approved and generates its tasks. Callers check who may
 // approve and when. A task-generation failure doesn't roll back the approval —
 // the PerEventTasks page still acts as a safety net for missing rows.
-export async function approveEvent(event) {
+// guestCounts: the counts currently typed in the event form. They are saved
+// together with the approval, since approving locks them: a count typed but
+// not yet saved used to be lost (the event was approved with the old count).
+export async function approveEvent(event, guestCounts = null) {
+  const counts = guestCounts ? normalizeGuestCounts(guestCounts) : {};
   await base44.entities.Event.update(event.id, {
+    ...counts,
     producer_approved: true,
     status: "in_progress",
   });
   try {
-    await generateEventTasks({ ...event, producer_approved: true });
+    await generateEventTasks({ ...event, ...counts, producer_approved: true });
     return { tasksFailed: false };
   } catch (taskErr) {
     console.error("Failed to generate event tasks on approval:", taskErr);
@@ -47,6 +52,23 @@ export async function unapproveEvent(event) {
 export const GUEST_COUNT_FIELDS = ["guest_count", "children_count", "vegan_count", "glatt_count", "reserves", "total_guests"];
 export const GUEST_COUNT_LOCKED_MSG = "האירוע אושר — לא ניתן לשנות כמות סועדים";
 export const EVENT_TYPE_LOCKED_MSG = "האירוע אושר — לא ניתן לשנות סוג הגשה";
+
+// The guest-count fields of a form, ready to write (children_count is an
+// integer column; an untouched field holds '').
+export function normalizeGuestCounts(data) {
+  const out = {};
+  for (const f of GUEST_COUNT_FIELDS) if (data[f] !== undefined) out[f] = data[f];
+  if ("children_count" in out) out.children_count = parseInt(out.children_count, 10) || 0;
+  return out;
+}
+
+// True when the form's guest counts differ from the saved event's.
+export function guestCountsChanged(data, event) {
+  const norm = (v) => (v === null || v === undefined || v === "" ? 0 : Number.isNaN(Number(v)) ? String(v) : Number(v));
+  return GUEST_COUNT_FIELDS
+    .filter((f) => f !== "total_guests")
+    .some((f) => norm(data[f]) !== norm(event?.[f]));
+}
 
 export function isGuestCountLocked(event) {
   return !!event?.producer_approved;

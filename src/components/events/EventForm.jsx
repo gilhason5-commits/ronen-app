@@ -28,7 +28,7 @@ import EventApprovalBar from "./EventApprovalBar";
 import { fmtCurrency } from "../utils/formatNumbers";
 import { calculateTotalGuests, calculateAdultPortions, parseRangeMax } from "@/lib/dinerCount";
 import { useAuth } from "@/lib/AuthContext";
-import { isGuestCountLocked, canEditApprovedEvent, GUEST_COUNT_LOCKED_MSG, GUEST_COUNT_FIELDS, EVENT_TYPE_LOCKED_MSG, clearEventMenu } from "@/lib/eventApproval";
+import { isGuestCountLocked, canEditApprovedEvent, GUEST_COUNT_LOCKED_MSG, GUEST_COUNT_FIELDS, EVENT_TYPE_LOCKED_MSG, clearEventMenu, guestCountsChanged } from "@/lib/eventApproval";
 import { applyWasteToValue, wasteLabel, fridayLabel } from "@/lib/foodWaste";
 import { firstCourseCut, firstCourseCutLabel } from "@/lib/firstCourseCut";
 import { MENU_STATUSES } from "@/lib/menuStatus";
@@ -267,18 +267,26 @@ export default function EventForm({ event, onClose, producerMode = false, initia
       dataToSave.children_count = parseInt(dataToSave.children_count, 10) || 0;
       // Approved events: never write guest counts or the serving type, even
       // if a stale form still holds edited values.
+      // Say so when that drops a changed count, instead of a plain "updated".
+      let guestCountDropped = false;
       if (event?.producer_approved && !approvalLockBypass) {
+        guestCountDropped = guestCountsChanged(data, event);
         for (const f of [...GUEST_COUNT_FIELDS, "event_type"]) delete dataToSave[f];
       }
       if (event?.id) {
-        return await base44.entities.Event.update(event.id, dataToSave);
+        await base44.entities.Event.update(event.id, dataToSave);
       } else {
-        return await base44.entities.Event.create(dataToSave);
+        await base44.entities.Event.create(dataToSave);
       }
+      return { guestCountDropped };
     },
-    onSuccess: (savedEvent) => {
+    onSuccess: ({ guestCountDropped }) => {
       queryClient.invalidateQueries({ queryKey: ['events'] });
-      toast.success(event ? 'Event updated' : 'Event created');
+      if (guestCountDropped) {
+        toast.warning('האירוע נשמר, אבל כמות הסועדים לא השתנתה: האירוע כבר אושר. לשינוי כמות יש לפנות לרונן');
+      } else {
+        toast.success(event ? 'Event updated' : 'Event created');
+      }
       onClose();
     },
     onError: () => {
@@ -464,7 +472,13 @@ export default function EventForm({ event, onClose, producerMode = false, initia
         }
       </div>
 
-      {event?.id && <EventApprovalBar event={event} onDeleted={onClose} />}
+      {event?.id && (
+        <EventApprovalBar
+          event={event}
+          guestCounts={guestCountLocked ? null : Object.fromEntries(GUEST_COUNT_FIELDS.map((f) => [f, formData[f]]))}
+          onDeleted={onClose}
+        />
+      )}
 
       <div className="grid lg:grid-cols-3 gap-6">
         <div className={producerMode ? "lg:col-span-3 space-y-6" : "lg:col-span-2 space-y-6"}>

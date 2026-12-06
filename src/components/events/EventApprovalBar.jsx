@@ -15,7 +15,8 @@ import ProducerEventPrint from "../producer/ProducerEventPrint";
 // live on the event cards (events list / producer page) — approve (producer,
 // while APPROVAL_MIN_BUSINESS_DAYS remain), manual approval (office account,
 // after the window closed), delete, and the producer's print / PDF.
-export default function EventApprovalBar({ event, onDeleted }) {
+// guestCounts: the counts typed in the event form, saved with the approval.
+export default function EventApprovalBar({ event, guestCounts = null, onDeleted }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [printMode, setPrintMode] = useState(null); // 'print' | 'pdf'
@@ -44,7 +45,7 @@ export default function EventApprovalBar({ event, onDeleted }) {
         if (!isProducer) throw new Error("רק המפיק יכול לאשר אירועים");
         if (isApprovalTooLate(event)) throw new Error(APPROVAL_TOO_LATE_MSG);
       }
-      return approveEvent(event);
+      return approveEvent(event, guestCounts);
     },
     onSuccess: (result) => {
       invalidate();
@@ -94,7 +95,8 @@ export default function EventApprovalBar({ event, onDeleted }) {
 
   const handleApprove = () => {
     if (approveMutation.isPending) return; // approving twice would create the event's tasks twice
-    if (confirm(`האם אתה בטוח שברצונך לאשר את האירוע "${event.event_name}" ולהעביר אותו להנהלה?`)) {
+    const adults = guestCounts?.guest_count ?? event.guest_count ?? 0;
+    if (confirm(`האם אתה בטוח שברצונך לאשר את האירוע "${event.event_name}" עם ${adults} מבוגרים להתחייבות ולהעביר אותו להנהלה?\nלאחר האישור לא ניתן לשנות את כמות הסועדים.`)) {
       approveMutation.mutate({ override: false });
     }
   };
