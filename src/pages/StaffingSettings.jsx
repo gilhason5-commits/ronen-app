@@ -14,6 +14,8 @@ import { FORMAT_LABELS, FORMAT_OPTIONS, isWaiterEmployee } from "@/lib/staffingE
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { formatTimeDigits } from "@/lib/kitchenSchedule";
+import { useTipMinShifts, saveTipMinShifts, TIP_MIN_SHIFTS_QUERY_KEY } from "@/lib/tipSettings";
+import { MAX_MIN_SHIFTS } from "@/lib/tipsEngine";
 
 const RULE_TYPE_LABELS = {
   REQUIRED_ROLE: "בעלי תפקידים חובה",
@@ -374,6 +376,37 @@ function AgenciesTab() {
 }
 
 // ---------- tip rules tab ----------
+// Minimum shifts in the month for a waiter to get tips (0 = no minimum).
+function TipMinShiftsSetting() {
+  const queryClient = useQueryClient();
+  const { minShifts, isLoading } = useTipMinShifts();
+  const [draft, setDraft] = useState(null);
+  const value = draft ?? minShifts;
+  const valid = Number.isInteger(value) && value >= 0 && value <= MAX_MIN_SHIFTS;
+  const save = useMutation({
+    mutationFn: () => saveTipMinShifts(value),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TIP_MIN_SHIFTS_QUERY_KEY });
+      setDraft(null);
+      toast.success("מינימום המשמרות נשמר");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  return (
+    <div className="flex items-center gap-2 flex-wrap px-4 py-3 border-b bg-slate-50 text-sm">
+      <span>מלצר מקבל טיפים רק אם עבד לפחות</span>
+      <NumInput className="w-16" value={isLoading ? null : value} onChange={setDraft} />
+      <span>משמרות בחודש.</span>
+      <span className="text-xs text-slate-400">0 מבטל את הכלל.</span>
+      {draft !== null && draft !== minShifts && (
+        <Button size="sm" variant="outline" className="h-8" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
+          <Check className="w-4 h-4 ml-1" /> שמור
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function TipRulesTab() {
   const { data: tipRules = [] } = useQuery({
     queryKey: ["tipRules"],
@@ -395,6 +428,7 @@ function TipRulesTab() {
         <p className="text-sm text-slate-500">היתרה אחרי כל החוקים מתחלקת למלצרים לפי משמרות בפועל.</p>
       </CardHeader>
       <CardContent className="p-0">
+        <TipMinShiftsSetting />
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-right text-slate-500">

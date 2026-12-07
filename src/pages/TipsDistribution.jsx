@@ -11,7 +11,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Coins, Lock, Unlock, History, Loader2, Trash2, Printer } from "lucide-react";
 import { toast } from "sonner";
-import { computeTipAllocation, formatShekel } from "@/lib/tipsEngine";
+import { computeTipAllocation, formatShekel, byTotalDesc } from "@/lib/tipsEngine";
+import { useTipMinShifts } from "@/lib/tipSettings";
 import LoadingState from "@/components/utils/LoadingState";
 
 const currentMonth = () => new Date().toLocaleDateString("sv-SE").slice(0, 7);
@@ -53,12 +54,14 @@ export default function TipsDistribution() {
     enabled: !!pool && pool.status === "locked",
   });
 
+  const { minShifts, isLoading: minShiftsLoading } = useTipMinShifts();
+
   const amount = pool ? Number(pool.amount) : Number(amountInput) || 0;
   const isLocked = pool?.status === "locked";
 
   const result = useMemo(
-    () => computeTipAllocation(amount, tipRules, shifts),
-    [amount, tipRules, shifts]
+    () => computeTipAllocation(amount, tipRules, shifts, { minShifts }),
+    [amount, tipRules, shifts, minShifts]
   );
 
   const savePool = useMutation({
@@ -122,22 +125,27 @@ export default function TipsDistribution() {
     onError: (e) => toast.error(e.message),
   });
 
-  // When locked — show the snapshot; otherwise the live computation
+  // When locked — show the snapshot; otherwise the live computation.
+  // Highest total first. Snapshots locked before the minimum-shift rule
+  // carry no `eligible` flag and count as eligible.
   const rows = (isLocked && allocations.length
     ? allocations.map((a) => ({
         id: a.id, worker_name: a.worker_name, agency_name: a.agency_name, shifts: a.shifts,
         runners: a.runners, closings: a.closings, total: Number(a.total),
         shiftPay: a.breakdown?.shift_pay ?? 0, runnerPay: a.breakdown?.runner_pay ?? 0, closingPay: a.breakdown?.closing_pay ?? 0,
+        eligible: a.breakdown?.eligible !== false, minShifts: a.breakdown?.min_shifts,
       }))
-    : result.workers
-  ).slice().sort((a, b) => (a.worker_name || "").localeCompare(b.worker_name || "", "he"));
+    : result.workers.map((w) => ({ ...w, minShifts: result.minShifts }))
+  ).slice().sort(byTotalDesc);
+  const excludedCount = rows.filter((w) => !w.eligible).length;
+  const shownMinShifts = rows.find((w) => w.minShifts != null)?.minShifts ?? minShifts;
 
   const printTable = () => {
     const printedAt = new Date().toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
     const grandTotal = rows.reduce((s, w) => s + (Number(w.total) || 0), 0);
     const bodyRows = rows.map((w) => `
       <tr>
-        <td class="name">${escapeHtml(w.worker_name)}</td>
+        <td class="name">${escapeHtml(w.worker_name)}${w.eligible ? "" : ` <span class="muted">(פחות מ-${escapeHtml(w.minShifts)} משמרות)</span>`}</td>
         <td class="muted">${escapeHtml(w.agency_name)}</td>
         <td>${w.shifts}</td>
         <td>${formatShekel(w.shiftPay)}</td>
@@ -240,7 +248,7 @@ export default function TipsDistribution() {
               <Unlock className="w-4 h-4 ml-1" /> פתח לעריכה
             </Button>
           ) : (
-            <Button disabled={amount <= 0 || result.workers.length === 0 || lockPool.isPending} onClick={() => { if (confirm("לנעול את החלוקה? התוצאה תישמר להיסטוריה.")) lockPool.mutate(); }}>
+            <Button disabled={amount <= 0 || result.workers.length === 0 || lockPool.isPending || minShiftsLoading} onClick={() => { if (confirm("לנעול את החלוקה? התוצאה תישמר להיסטוריה.")) lockPool.mutate(); }}>
               {lockPool.isPending ? <Loader2 className="w-4 h-4 ml-1 animate-spin" /> : <Lock className="w-4 h-4 ml-1" />}
               נעל חלוקה
             </Button>
@@ -277,6 +285,12 @@ export default function TipsDistribution() {
               <div className="flex justify-between"><span>יתרה</span><span className="font-semibold">{formatShekel(result.remainder)}</span></div>
               <div className="flex justify-between"><span>משמרות בפועל</span><span>{result.totalShifts}</span></div>
               <div className="flex justify-between font-semibold text-emerald-700"><span>T למשמרת</span><span>{formatShekel(result.perShift)}</span></div>
+              {result.minShifts > 0 && (
+                <div className="text-xs text-slate-400">
+                  מלצר עם פחות מ-{result.minShifts} משמרות בחודש לא מקבל טיפים
+                  {result.excludedCount > 0 && ` (${result.excludedCount} החודש)`}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
@@ -288,6 +302,10 @@ export default function TipsDistribution() {
             פירוט לכל עובד
             {isLocked && <Badge className="bg-slate-700 gap-1"><Lock className="w-3 h-3" /> נעול</Badge>}
           </CardTitle>
+          <p className="text-xs text-slate-500">
+            מסודר מהסכום הגבוה לנמוך.
+            {excludedCount > 0 && ` ${excludedCount} מלצרים עם פחות מ-${shownMinShifts} משמרות לא מקבלים טיפים.`}
+          </p>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
           <table className="w-full text-sm">
@@ -302,8 +320,15 @@ export default function TipsDistribution() {
             </thead>
             <tbody>
               {rows.map((w, i) => (
-                <tr key={i} className="border-b last:border-0">
-                  <td className="p-2 pr-4 font-medium">{w.worker_name}</td>
+                <tr key={i} className={`border-b last:border-0 ${w.eligible ? "" : "text-slate-400"}`}>
+                  <td className="p-2 pr-4 font-medium">
+                    {w.worker_name}
+                    {!w.eligible && (
+                      <Badge variant="outline" className="mr-2 text-[10px] font-normal text-slate-500">
+                        פחות מ-{w.minShifts} משמרות
+                      </Badge>
+                    )}
+                  </td>
                   <td className="p-2 text-slate-500">{w.agency_name}</td>
                   <td className="p-2">{w.shifts}</td>
                   <td className="p-2">{formatShekel(w.shiftPay)}</td>
