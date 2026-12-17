@@ -7,6 +7,7 @@ import { applyWasteToQty, applyWasteToValue } from "@/lib/foodWaste";
 import { firstCourseCut } from "@/lib/firstCourseCut";
 import { useAuth } from "@/lib/AuthContext";
 import { rowQtyInSystemUnits } from "@/lib/recipeQty";
+import { useMenus } from "@/lib/menus";
 
 const formatNum = (num) => {
   if (num === 0) return '0';
@@ -28,6 +29,7 @@ export default function EventPrintDialog({
   const { user } = useAuth();
   const hideFinancials = !!user?.hide_financials;
   const printRef = useRef(null);
+  const menus = useMenus();
 
   const handlePrint = () => {
     const printContent = printRef.current;
@@ -242,7 +244,7 @@ export default function EventPrintDialog({
                 </tr>
                 <tr>
                   <td className="font-semibold">סוג אירוע:</td>
-                  <td>{event.event_type === 'serving' ? 'אירוע הגשה' : 'אירוע הפוכה'}</td>
+                  <td>{menus.find((m) => m.value === event.event_type)?.label || event.event_type}</td>
                 </tr>
                 <tr>
                   <td className="font-semibold">סה״כ אורחים:</td>

@@ -28,6 +28,7 @@ import EventApprovalBar from "./EventApprovalBar";
 import { fmtCurrency } from "../utils/formatNumbers";
 import { calculateTotalGuests, calculateAdultPortions, parseRangeMax } from "@/lib/dinerCount";
 import { useAuth } from "@/lib/AuthContext";
+import { useMenus } from "@/lib/menus";
 import { isGuestCountLocked, canEditApprovedEvent, GUEST_COUNT_LOCKED_MSG, GUEST_COUNT_FIELDS, EVENT_TYPE_LOCKED_MSG, clearEventMenu, guestCountsChanged } from "@/lib/eventApproval";
 import { applyWasteToValue, wasteLabel, fridayLabel } from "@/lib/foodWaste";
 import { firstCourseCut, firstCourseCutLabel } from "@/lib/firstCourseCut";
@@ -50,6 +51,9 @@ export default function EventForm({ event, onClose, producerMode = false, initia
   const approvalLockBypass = !producerMode && canEditApprovedEvent(user);
   const guestCountLocked = isGuestCountLocked(event) && !approvalLockBypass;
   const eventTypeLocked = !!event?.producer_approved && !approvalLockBypass;
+  // Every menu an event can be built from: the built-in ones plus menus added
+  // on the dishes page (e.g. טעימות).
+  const eventMenus = useMenus();
   const [isChangingType, setIsChangingType] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -558,8 +562,9 @@ export default function EventForm({ event, onClose, producerMode = false, initia
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="serving">אירוע הגשה</SelectItem>
-                        <SelectItem value="wedding">אירוע הפוכה</SelectItem>
+                        {eventMenus.map((m) =>
+                        <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>
+                        )}
                       </SelectContent>
                     </Select>
                     {eventTypeLocked ?

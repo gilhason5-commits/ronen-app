@@ -8,16 +8,12 @@ import { format } from "date-fns";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { calculateAdultPortions } from "@/lib/dinerCount";
-
-const eventTypeLabels = {
-  serving: "אירוע הגשה",
-  wedding: "אירוע הפוכה",
-  party: "מסיבה"
-};
+import { useMenus } from "@/lib/menus";
 
 export default function ProducerEventPrint({ event, open, onClose, savePdfMode = false }) {
   const printRef = useRef(null);
   const [savingPdf, setSavingPdf] = useState(false);
+  const menus = useMenus();
 
   const { data: eventDishes = [] } = useQuery({
     queryKey: ["event_dishes_print", event?.id],
@@ -208,7 +204,7 @@ export default function ProducerEventPrint({ event, open, onClose, savePdfMode =
                 </div>
                 <div>
                   <span style={{ color: "#78716c" }}>סוג אירוע: </span>
-                  <strong>{eventTypeLabels[event.event_type] || event.event_type}</strong>
+                  <strong>{menus.find((m) => m.value === event.event_type)?.label || event.event_type}</strong>
                 </div>
                 <div>
                   <span style={{ color: "#78716c" }}>סה״כ אורחים: </span>
