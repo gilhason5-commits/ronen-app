@@ -160,12 +160,12 @@ function printProtocol(node, path) {
         ${crumbs ? `<div class="crumbs">${crumbs}</div>` : ""}
         <h1>${escapeHtml(node.title)}</h1>
         <div>${body || ""}</div>
+        <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));</script>
       </body>
     </html>
   `);
   w.document.close();
   w.focus();
-  setTimeout(() => { w.print(); w.close(); }, 250);
 }
 
 const ATTACHMENTS_BUCKET = "protocol-files";

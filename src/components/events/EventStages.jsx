@@ -220,6 +220,7 @@ export default function EventStages({
     });
 
     const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
     printWindow.document.write(`
       <html dir="rtl">
         <head>
@@ -264,12 +265,12 @@ export default function EventStages({
             </div>
           </div>
           ${html}
+          <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));</script>
         </body>
       </html>
     `);
     printWindow.document.close();
     printWindow.focus();
-    setTimeout(() => { printWindow.print(); printWindow.close(); }, 250);
   };
 
   return (
