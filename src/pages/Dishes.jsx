@@ -13,6 +13,7 @@ import CategoryDialog from "../components/dishes/CategoryDialog";
 import SubCategoryDialog from "../components/dishes/SubCategoryDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useMenus, createMenu, MENUS_QUERY_KEY } from "@/lib/menus";
+import { printHtml } from "@/lib/printHtml";
 
 export default function Dishes() {
   const [showDishDialog, setShowDishDialog] = useState(false);
@@ -332,12 +333,7 @@ export default function Dishes() {
       </html>
     `;
     
-    const printWindow = window.open('', '', 'width=800,height=600');
-    printWindow.document.write(printHTML);
-    printWindow.document.close();
-    printWindow.focus();
-    printWindow.print();
-    printWindow.close();
+    printHtml(printHTML);
   };
 
   return (

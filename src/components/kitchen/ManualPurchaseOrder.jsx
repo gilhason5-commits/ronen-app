@@ -16,6 +16,7 @@ import {
 import { Printer, Send, ShoppingCart, ChevronsUpDown } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { printHtml } from "@/lib/printHtml";
 
 export default function ManualPurchaseOrder() {
   const [supplierId, setSupplierId] = useState("");
@@ -113,7 +114,6 @@ export default function ManualPurchaseOrder() {
 
   const handlePrint = () => {
     if (!supplier) return;
-    const printWindow = window.open("", "_blank");
 
     // CSS column-count doesn't reliably split across print page boundaries
     // once content runs past one page (columns silently collapse back to
@@ -152,7 +152,7 @@ export default function ManualPurchaseOrder() {
       <div class="col">${right.map(rowHtml).join("")}</div>
     `;
 
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
       <head>
         <title>הזמנת רכש - ${supplier.name}</title>
@@ -188,12 +188,6 @@ export default function ManualPurchaseOrder() {
       </body>
       </html>
     `);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 300);
   };
 
   if (!supplierId) {

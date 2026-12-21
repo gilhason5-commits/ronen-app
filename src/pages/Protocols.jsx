@@ -18,6 +18,7 @@ import {
   Library, Folder, FileText, ChevronDown, ChevronLeft, ChevronUp, Plus, Pencil, Trash2, Check, X, Search, Eye, Paperclip, Upload, History, Printer,
 } from "lucide-react";
 import { toast } from "sonner";
+import { printHtml } from "@/lib/printHtml";
 
 // Modular knowledge base: ProtocolNode rows form one tree. Top-level nodes are
 // knowledge bases, their children sub-categories at any depth, and every node
@@ -139,9 +140,7 @@ const escapeHtml = (s) => (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
 function printProtocol(node, path) {
   const body = DOMPurify.sanitize(toEditorHtml(node.content || ""));
   const crumbs = path.slice(0, -1).map((p) => escapeHtml(p.title)).join(" › ");
-  const w = window.open("", "_blank");
-  if (!w) return toast.error("הדפדפן חסם את חלון ההדפסה");
-  w.document.write(`
+  printHtml(`
     <html dir="rtl">
       <head>
         <title>${escapeHtml(node.title)}</title>
@@ -160,12 +159,9 @@ function printProtocol(node, path) {
         ${crumbs ? `<div class="crumbs">${crumbs}</div>` : ""}
         <h1>${escapeHtml(node.title)}</h1>
         <div>${body || ""}</div>
-        <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));</script>
       </body>
     </html>
   `);
-  w.document.close();
-  w.focus();
 }
 
 const ATTACHMENTS_BUCKET = "protocol-files";

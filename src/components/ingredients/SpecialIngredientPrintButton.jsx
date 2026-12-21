@@ -1,6 +1,7 @@
 import React from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
+import { printHtml } from "@/lib/printHtml";
 
 const formatNumber = (num) => {
   if (num === 0) return '0';
@@ -61,8 +62,7 @@ export function printSpecialIngredient(si, scale = null) {
     const now = new Date();
     const printTimestamp = `${now.toLocaleDateString('he-IL')} ${now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`;
 
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
         <head>
           <title>${si.name} - תת מנה</title>
@@ -136,12 +136,6 @@ export function printSpecialIngredient(si, scale = null) {
       </html>
     `);
 
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
 }
 
 export default function SpecialIngredientPrintButton({ specialIngredient }) {

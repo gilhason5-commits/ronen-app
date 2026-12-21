@@ -2,6 +2,7 @@ import React from 'react';
 import { Button } from "@/components/ui/button";
 import { Printer } from "lucide-react";
 import { specialIngredientYield } from "@/lib/specialIngredientYield";
+import { printHtml } from "@/lib/printHtml";
 
 const formatNumber = (num) => {
   if (num === 0) return '0';
@@ -146,8 +147,7 @@ export default function DishPrintButton({ dish, ingredients = [], specialIngredi
     const printTimestamp = `${now.toLocaleDateString('he-IL')} ${now.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}`;
     const headerText = `${dish.name} | ${deptLabel ? deptLabel + ' | ' : ''}עלות: ₪${formatNumber(dish.unit_cost || 0)}`;
 
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
         <head>
           <title>${dish.name}</title>
@@ -242,12 +242,6 @@ export default function DishPrintButton({ dish, ingredients = [], specialIngredi
       </html>
     `);
 
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
   };
 
   return (

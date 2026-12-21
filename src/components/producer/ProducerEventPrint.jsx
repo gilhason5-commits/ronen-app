@@ -9,6 +9,7 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 import { calculateAdultPortions } from "@/lib/dinerCount";
 import { useMenus } from "@/lib/menus";
+import { printHtml } from "@/lib/printHtml";
 
 export default function ProducerEventPrint({ event, open, onClose, savePdfMode = false }) {
   const printRef = useRef(null);
@@ -84,11 +85,10 @@ export default function ProducerEventPrint({ event, open, onClose, savePdfMode =
     const content = printRef.current;
     if (!content) return;
 
-    const printWindow = window.open("", "_blank");
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
       <head>
-        <title>סיכום אירוע - ${event.event_name}</title>
+        <title>סיכום אירוע - ${String(event.event_name ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))}</title>
         <style>
           body { font-family: Arial, sans-serif; padding: 30px; color: #1c1917; }
           h1 { font-size: 24px; margin-bottom: 4px; }
@@ -109,12 +109,6 @@ export default function ProducerEventPrint({ event, open, onClose, savePdfMode =
       </body>
       </html>
     `);
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 300);
   };
 
   const handleSavePdf = async () => {

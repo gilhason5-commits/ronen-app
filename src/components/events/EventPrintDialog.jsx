@@ -8,6 +8,7 @@ import { firstCourseCut } from "@/lib/firstCourseCut";
 import { useAuth } from "@/lib/AuthContext";
 import { rowQtyInSystemUnits } from "@/lib/recipeQty";
 import { useMenus } from "@/lib/menus";
+import { printHtml } from "@/lib/printHtml";
 
 const formatNum = (num) => {
   if (num === 0) return '0';
@@ -33,7 +34,6 @@ export default function EventPrintDialog({
 
   const handlePrint = () => {
     const printContent = printRef.current;
-    const printWindow = window.open('', '_blank');
     
     const eventDate = event.event_date ? format(new Date(event.event_date), 'dd/MM/yyyy') : '-';
     const now = new Date();
@@ -42,7 +42,7 @@ export default function EventPrintDialog({
     const headerText = `דוח אירוע | ${event.event_name} | ${eventDate} | ${totalGuests} אורחים | ${event.guest_count || 0} מבוגרים להתחייבות`;
     const docTitle = `דוח אירוע - ${event.event_name}`;
 
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
         <head>
           <title>${docTitle}</title>
@@ -120,12 +120,6 @@ export default function EventPrintDialog({
       </html>
     `);
     
-    printWindow.document.close();
-    printWindow.focus();
-    setTimeout(() => {
-      printWindow.print();
-      printWindow.close();
-    }, 250);
   };
 
   // "5 מנות ראשונות" cut, live like the event-level reduction.

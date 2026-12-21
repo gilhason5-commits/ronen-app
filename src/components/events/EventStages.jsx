@@ -15,6 +15,7 @@ import { applyWasteToQty } from "@/lib/foodWaste";
 import { firstCourseCut, firstCourseCutLabel } from "@/lib/firstCourseCut";
 import { calculateAdultPortions } from "@/lib/dinerCount";
 import { explicitDishQty, isExplicitQtyMode, qtyModeLabel } from "@/lib/plannedDishQty";
+import { printHtml } from "@/lib/printHtml";
 
 export default function EventStages({ 
   event, 
@@ -219,9 +220,7 @@ export default function EventStages({
       `;
     });
 
-    const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
-    printWindow.document.write(`
+    printHtml(`
       <html dir="rtl">
         <head>
           <title>מנות אירוע - ${event?.event_name || ''}</title>
@@ -265,12 +264,9 @@ export default function EventStages({
             </div>
           </div>
           ${html}
-          <script>window.addEventListener("load", () => setTimeout(() => window.print(), 300));</script>
         </body>
       </html>
     `);
-    printWindow.document.close();
-    printWindow.focus();
   };
 
   return (
