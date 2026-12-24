@@ -394,7 +394,7 @@ function TipMinShiftsSetting() {
   });
   return (
     <div className="flex items-center gap-2 flex-wrap px-4 py-3 border-b bg-slate-50 text-sm">
-      <span>מלצר מקבל טיפים רק אם עבד לפחות</span>
+      <span>מלצר מקבל תוספות ראנר וסגירה רק אם עבד לפחות</span>
       <NumInput className="w-16" value={isLoading ? null : value} onChange={setDraft} />
       <span>משמרות בחודש.</span>
       <span className="text-xs text-slate-400">0 מבטל את הכלל.</span>
@@ -425,7 +425,7 @@ function TipRulesTab() {
             <Plus className="w-4 h-4 ml-1" /> הוסף חוק
           </Button>
         </CardTitle>
-        <p className="text-sm text-slate-500">היתרה אחרי כל החוקים מתחלקת למלצרים לפי משמרות בפועל.</p>
+        <p className="text-sm text-slate-500">החלק של כל תפקיד מתחלק בין מי שעבד בו, לפי מספר האירועים. היתרה אחרי כל החוקים נשארת בקופה.</p>
       </CardHeader>
       <CardContent className="p-0">
         <TipMinShiftsSetting />

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { defaultClockIn } from "@/lib/clockDefaults";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -21,15 +22,6 @@ const todayStr = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD loc
 function nowTime() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
-// Every worker starts one hour before the event; exceptions are edited by hand.
-// Without an event time, falls back to the given time.
-function defaultClockIn(event, fallback = "18:30") {
-  const m = /^(\d{1,2}):(\d{2})/.exec(event?.event_time || "");
-  if (!m) return fallback;
-  const mins = (Number(m[1]) * 60 + Number(m[2]) - 60 + 1440) % 1440;
-  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -83,7 +75,7 @@ const MANAGER_ROLES = [
 ];
 
 // Managers: the default clock-in is shown until someone edits it.
-// Plan clock_in is only read on this page, so the fallback needs no backfill.
+// The tips page applies the same fallback when it counts role holders' hours.
 
 function ManagerAttendanceSection({ event, rules, agencies, allEvents }) {
   const queryClient = useQueryClient();

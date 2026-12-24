@@ -11,11 +11,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Coins, Lock, Unlock, History, Loader2, Trash2, Printer } from "lucide-react";
 import { toast } from "sonner";
-import { computeTipAllocation, formatShekel, byTotalDesc } from "@/lib/tipsEngine";
+import { computeTipAllocation, summarizeRoleHolders, formatShekel, byTotalDesc } from "@/lib/tipsEngine";
+import { fetchStaffingPlanForEvents } from "@/lib/laborCost";
 import { useTipMinShifts } from "@/lib/tipSettings";
 import LoadingState from "@/components/utils/LoadingState";
 
 const currentMonth = () => new Date().toLocaleDateString("sv-SE").slice(0, 7);
+
+const formatHours = (h) => (Number(h) || 0).toLocaleString("he-IL", { maximumFractionDigits: 1 });
+const hoursNote = (p) => (p.missingHours > 0 ? `חסרות שעות ב-${p.missingHours} מתוך ${p.events}` : "");
 
 const escapeHtml = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -54,15 +58,29 @@ export default function TipsDistribution() {
     enabled: !!pool && pool.status === "locked",
   });
 
+  // Who held each hall role, from the staffing map of the month's events
+  const { data: staffing, isLoading: staffingLoading, isError: staffingError } = useQuery({
+    queryKey: ["tipRoleHolders", month],
+    queryFn: async () => {
+      const [y, m] = month.split("-").map(Number);
+      const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+      const events = await base44.entities.Event.listWhere(
+        (q) => q.gte("event_date", `${month}-01`).lt("event_date", nextMonth), "event_date", "id,event_date,event_time");
+      return { events, plans: await fetchStaffingPlanForEvents(events.map((e) => e.id)) };
+    },
+    enabled: !!month,
+  });
+
   const { minShifts, isLoading: minShiftsLoading } = useTipMinShifts();
 
   const amount = pool ? Number(pool.amount) : Number(amountInput) || 0;
   const isLocked = pool?.status === "locked";
 
-  const result = useMemo(
-    () => computeTipAllocation(amount, tipRules, shifts, { minShifts }),
-    [amount, tipRules, shifts, minShifts]
-  );
+  const result = useMemo(() => {
+    const today = new Date().toLocaleDateString("sv-SE");
+    const roleHolders = summarizeRoleHolders(staffing?.plans || [], staffing?.events || [], today);
+    return computeTipAllocation(amount, tipRules, shifts, { minShifts, roleHolders });
+  }, [amount, tipRules, shifts, minShifts, staffing]);
 
   const savePool = useMutation({
     mutationFn: async (value) => {
@@ -80,6 +98,13 @@ export default function TipsDistribution() {
       // snapshot allocations
       const old = await base44.entities.TipAllocation.filter({ pool_id: p.id });
       await Promise.all(old.map((a) => base44.entities.TipAllocation.delete(a.id)));
+      // Every row carries the month's summary, so a locked month keeps
+      // showing what was locked even after the rules change.
+      const summary = {
+        deductions: result.deductions, deducted: result.deducted,
+        perOccurrenceTotal: result.perOccurrenceTotal, leftInPool: result.leftInPool,
+        roleSplits: result.roleSplits,
+      };
       await base44.entities.TipAllocation.bulkCreate(
         result.workers.map((w) => ({
           pool_id: p.id,
@@ -89,7 +114,7 @@ export default function TipsDistribution() {
           shifts: w.shifts,
           runners: w.runners,
           closings: w.closings,
-          breakdown: w.breakdown,
+          breakdown: { ...w.breakdown, summary },
           total: Math.round(w.total * 100) / 100,
         }))
       );
@@ -137,6 +162,13 @@ export default function TipsDistribution() {
       }))
     : result.workers.map((w) => ({ ...w, minShifts: result.minShifts }))
   ).slice().sort(byTotalDesc);
+  // A locked month shows its own snapshot. Months locked before the role split
+  // have no summary: their remainder went to the waiters by shifts.
+  const lockedSummary = isLocked ? allocations.find((a) => a.breakdown?.summary)?.breakdown.summary : null;
+  const isLegacyLock = isLocked && allocations.length > 0 && !lockedSummary;
+  const summary = lockedSummary || result;
+  const roleSplits = isLegacyLock ? [] : summary.roleSplits;
+  const legacyShiftPay = rows.reduce((s, w) => s + (Number(w.shiftPay) || 0), 0);
   const excludedCount = rows.filter((w) => !w.eligible).length;
   const shownMinShifts = rows.find((w) => w.minShifts != null)?.minShifts ?? minShifts;
 
@@ -148,11 +180,30 @@ export default function TipsDistribution() {
         <td class="name">${escapeHtml(w.worker_name)}${w.eligible ? "" : ` <span class="muted">(פחות מ-${escapeHtml(w.minShifts)} משמרות)</span>`}</td>
         <td class="muted">${escapeHtml(w.agency_name)}</td>
         <td>${w.shifts}</td>
-        <td>${formatShekel(w.shiftPay)}</td>
+        ${isLegacyLock ? `<td>${formatShekel(w.shiftPay)}</td>` : ""}
         <td>${w.runners > 0 ? `${w.runners} · ${formatShekel(w.runnerPay)}` : "—"}</td>
         <td>${w.closings > 0 ? `${w.closings} · ${formatShekel(w.closingPay)}` : "—"}</td>
         <td class="total">${formatShekel(w.total)}</td>
       </tr>`).join("");
+
+    const roleRows = roleSplits.map((r) => r.people.length === 0
+      ? `<tr><td class="name">${escapeHtml(r.role_name)} (${escapeHtml(r.label)})</td><td class="muted" colspan="3">ללא פירוט עובדים</td><td class="total">${formatShekel(r.amount)}</td></tr>`
+      : r.people.map((p) => `
+      <tr>
+        <td class="name">${escapeHtml(r.role_name)} (${escapeHtml(r.label)})</td>
+        <td>${escapeHtml(p.name)}</td>
+        <td>${p.events} מתוך ${r.totalEvents}</td>
+        <td>${formatHours(p.hours)}${p.missingHours > 0 ? ` <span class="muted">(${hoursNote(p)})</span>` : ""}</td>
+        <td class="total">${formatShekel(p.total)}</td>
+      </tr>`).join("")).join("");
+    const rolesHtml = roleRows ? `
+  <h2>בעלי תפקידים</h2>
+  <table>
+    <thead><tr><th>תפקיד</th><th>עובד</th><th>אירועים</th><th>שעות</th><th>סה"כ</th></tr></thead>
+    <tbody>${roleRows}</tbody>
+  </table>
+  <p class="left">נשאר בקופה: ${formatShekel(summary.leftInPool)}</p>
+  <h2>מלצרים</h2>` : "";
 
     const html = `<!DOCTYPE html>
 <html dir="rtl" lang="he">
@@ -171,6 +222,8 @@ export default function TipsDistribution() {
     td { padding: 5px 10px; border-bottom: 1px solid #e7e5e4; }
     tr { page-break-inside: avoid; }
     thead { display: table-header-group; }
+    h2 { font-size: 14px; margin: 14px 0 6px; }
+    .left { margin-top: 8px; font-weight: 700; }
     .name { font-weight: 600; }
     .muted { color: #78716c; }
     .total { font-weight: 700; }
@@ -186,14 +239,14 @@ export default function TipsDistribution() {
       <div class="doc-sub">${escapeHtml(month)} · קופה: ${formatShekel(amount)}${isLocked ? " · נעול" : " · טיוטה"}</div>
     </div>
     <div class="doc-meta">הופק: ${printedAt}</div>
-  </div>
+  </div>${rolesHtml}
   <table>
     <thead>
-      <tr><th>עובד</th><th>חברה</th><th>משמרות</th><th>שכר משמרות</th><th>ראנרים</th><th>סגירות</th><th>סה"כ</th></tr>
+      <tr><th>עובד</th><th>חברה</th><th>משמרות</th>${isLegacyLock ? "<th>שכר משמרות</th>" : ""}<th>ראנרים</th><th>סגירות</th><th>סה"כ</th></tr>
     </thead>
     <tbody>${bodyRows}</tbody>
     <tfoot>
-      <tr><td colspan="6">סה"כ (${rows.length} עובדים)</td><td>${formatShekel(grandTotal)}</td></tr>
+      <tr><td colspan="${isLegacyLock ? 6 : 5}">סה"כ (${rows.length} עובדים)</td><td>${formatShekel(grandTotal)}</td></tr>
     </tfoot>
   </table>
   <script>
@@ -248,7 +301,7 @@ export default function TipsDistribution() {
               <Unlock className="w-4 h-4 ml-1" /> פתח לעריכה
             </Button>
           ) : (
-            <Button disabled={amount <= 0 || result.workers.length === 0 || lockPool.isPending || minShiftsLoading} onClick={() => { if (confirm("לנעול את החלוקה? התוצאה תישמר להיסטוריה.")) lockPool.mutate(); }}>
+            <Button disabled={amount <= 0 || result.workers.length === 0 || lockPool.isPending || minShiftsLoading || shiftsLoading || !staffing} onClick={() => { if (confirm("לנעול את החלוקה? התוצאה תישמר להיסטוריה.")) lockPool.mutate(); }}>
               {lockPool.isPending ? <Loader2 className="w-4 h-4 ml-1 animate-spin" /> : <Lock className="w-4 h-4 ml-1" />}
               נעל חלוקה
             </Button>
@@ -261,45 +314,92 @@ export default function TipsDistribution() {
           <Card>
             <CardHeader className="pb-1"><CardTitle className="text-sm text-slate-500">ניכויי תפקידים</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
-              {result.deductions.filter((d) => d.amount > 0).map((d, i) => (
+              {summary.deductions.filter((d) => d.amount > 0).map((d, i) => (
                 <div key={i} className="flex justify-between">
                   <span>{d.role_name} <span className="text-slate-400">({d.label})</span></span>
                   <span>{formatShekel(d.amount)}</span>
                 </div>
               ))}
               <div className="flex justify-between font-semibold border-t pt-1 mt-1">
-                <span>סה"כ</span><span>{formatShekel(result.deducted)}</span>
+                <span>סה"כ</span><span>{formatShekel(summary.deducted)}</span>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-1"><CardTitle className="text-sm text-slate-500">תוספות ראנר וסגירה</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
-              <div className="flex justify-between"><span>סה"כ תוספות מהנוכחות</span><span>{formatShekel(result.perOccurrenceTotal)}</span></div>
+              <div className="flex justify-between"><span>סה"כ תוספות מהנוכחות</span><span>{formatShekel(summary.perOccurrenceTotal)}</span></div>
               <div className="text-xs text-slate-400">מחושב אוטומטית מסימוני ראנר/סגירה במסך הנוכחות</div>
             </CardContent>
           </Card>
           <Card>
-            <CardHeader className="pb-1"><CardTitle className="text-sm text-slate-500">יתרה למלצרים</CardTitle></CardHeader>
+            <CardHeader className="pb-1"><CardTitle className="text-sm text-slate-500">{isLegacyLock ? "חולק למלצרים לפי משמרות" : "נשאר בקופה"}</CardTitle></CardHeader>
             <CardContent className="space-y-1 text-sm">
-              <div className="flex justify-between"><span>יתרה</span><span className="font-semibold">{formatShekel(result.remainder)}</span></div>
-              <div className="flex justify-between"><span>משמרות בפועל</span><span>{result.totalShifts}</span></div>
-              <div className="flex justify-between font-semibold text-emerald-700"><span>T למשמרת</span><span>{formatShekel(result.perShift)}</span></div>
-              {result.minShifts > 0 && (
-                <div className="text-xs text-slate-400">
-                  מלצר עם פחות מ-{result.minShifts} משמרות בחודש לא מקבל טיפים
-                  {result.excludedCount > 0 && ` (${result.excludedCount} החודש)`}
-                </div>
-              )}
+              <div className={`text-xl font-bold ${!isLegacyLock && summary.leftInPool < 0 ? "text-red-600" : "text-emerald-700"}`}>
+                {formatShekel(isLegacyLock ? legacyShiftPay : summary.leftInPool)}
+              </div>
+              <div className="text-xs text-slate-400">
+                {isLegacyLock
+                  ? "החודש ננעל לפי החוקים הקודמים"
+                  : summary.leftInPool < 0 ? "החוקים והתוספות גבוהים מסכום הקופה" : "אחרי ניכויי התפקידים ותוספות ראנר וסגירה"}
+              </div>
             </CardContent>
           </Card>
         </div>
       )}
 
+      {amount > 0 && !isLegacyLock && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg">בעלי תפקידים</CardTitle>
+            <p className="text-xs text-slate-500">
+              החלק של כל תפקיד מתחלק לפי מספר האירועים שכל אחד עבד בו, מתוך מפת כוח האדם. השעות מוצגות לידיעה בלבד.
+            </p>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            {staffingLoading && !lockedSummary ? <LoadingState className="py-6" />
+              : staffingError && !lockedSummary ? <div className="p-4 text-sm text-red-600">טעינת מפת כוח האדם נכשלה. רענן את העמוד.</div>
+              : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-right text-slate-500">
+                    <th className="p-2 pr-4">עובד</th><th className="p-2">אירועים</th>
+                    <th className="p-2">שעות</th><th className="p-2">חלק בתפקיד</th><th className="p-2">סה"כ</th>
+                  </tr>
+                </thead>
+                {roleSplits.map((r, i) => (
+                  <tbody key={i}>
+                    <tr className="border-b bg-slate-50 font-semibold">
+                      <td className="p-2 pr-4" colSpan={4}>{r.role_name} <span className="font-normal text-slate-400">({r.label})</span></td>
+                      <td className="p-2">{formatShekel(r.amount)}</td>
+                    </tr>
+                    {r.people.map((p) => (
+                      <tr key={p.name} className="border-b">
+                        <td className="p-2 pr-4">{p.name}</td>
+                        <td className="p-2">{p.events} מתוך {r.totalEvents}</td>
+                        <td className="p-2">
+                          {formatHours(p.hours)}
+                          {p.missingHours > 0 && <span className="mr-2 text-xs text-amber-600">{hoursNote(p)}</span>}
+                        </td>
+                        <td className="p-2">{((p.events / r.totalEvents) * 100).toLocaleString("he-IL", { maximumFractionDigits: 1 })}%</td>
+                        <td className="p-2 font-bold">{formatShekel(p.total)}</td>
+                      </tr>
+                    ))}
+                    {r.people.length === 0 && (
+                      <tr className="border-b"><td colSpan={5} className="p-2 pr-4 text-slate-400">אין עובדים משובצים לתפקיד הזה במפת כוח האדם, הסכום לא חולק לפי עובד</td></tr>
+                    )}
+                  </tbody>
+                ))}
+              </table>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-lg flex items-center gap-2">
-            פירוט לכל עובד
+            פירוט מלצרים
             {isLocked && <Badge className="bg-slate-700 gap-1"><Lock className="w-3 h-3" /> נעול</Badge>}
           </CardTitle>
           <p className="text-xs text-slate-500">
@@ -312,7 +412,7 @@ export default function TipsDistribution() {
             <thead>
               <tr className="border-b text-right text-slate-500">
                 <th className="p-2 pr-4">עובד</th><th className="p-2">חברה</th>
-                <th className="p-2">משמרות</th><th className="p-2">שכר משמרות</th>
+                <th className="p-2">משמרות</th>{isLegacyLock && <th className="p-2">שכר משמרות</th>}
                 <th className="p-2">ראנרים</th><th className="p-2">סגירות</th>
                 <th className="p-2">סה"כ</th>
                 {isLocked && <th className="p-2 w-10"></th>}
@@ -331,7 +431,7 @@ export default function TipsDistribution() {
                   </td>
                   <td className="p-2 text-slate-500">{w.agency_name}</td>
                   <td className="p-2">{w.shifts}</td>
-                  <td className="p-2">{formatShekel(w.shiftPay)}</td>
+                  {isLegacyLock && <td className="p-2">{formatShekel(w.shiftPay)}</td>}
                   <td className="p-2">{w.runners > 0 ? `${w.runners} · ${formatShekel(w.runnerPay)}` : "—"}</td>
                   <td className="p-2">{w.closings > 0 ? `${w.closings} · ${formatShekel(w.closingPay)}` : "—"}</td>
                   <td className="p-2 font-bold">{formatShekel(w.total)}</td>
