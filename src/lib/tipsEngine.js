@@ -4,9 +4,6 @@
 // Output: each role's share split between the people who held the role, by
 // events worked; runner/closing pay per waiter; and what stays in the pool.
 
-import { hoursBetween } from "@/lib/laborCost";
-import { defaultClockIn } from "@/lib/clockDefaults";
-
 // A waiter needs at least this many shifts in the month to get tips. Stored
 // in the AppSetting row TIP_MIN_SHIFTS_KEY and edited in the tip rules
 // settings; 0 turns the rule off.
@@ -67,7 +64,7 @@ export function roleKey(name) {
 }
 
 /**
- * People per role from the staffing map: Map(roleKey -> [{ name, events, hours, missingHours }]).
+ * People per role from the staffing map: Map(roleKey -> [{ name, events }]).
  * Only events up to `today` count. Grouped by the name saved on the
  * assignment, since employee rows get renamed and reused for new people.
  */
@@ -81,21 +78,13 @@ export function summarizeRoleHolders(plans, events, today) {
     const role = roleKey(p.role_name);
     if (!roles.has(role)) roles.set(role, new Map());
     const people = roles.get(role);
-    if (!people.has(name)) people.set(name, new Map());
+    if (!people.has(name)) people.set(name, new Set());
     // One entry per event, even if the person fills two slots of the role.
-    const byEvent = people.get(name);
-    const hours = p.clock_out ? hoursBetween(p.clock_in || defaultClockIn(event), p.clock_out) : null;
-    byEvent.set(event.id, byEvent.get(event.id) ?? hours);
+    people.get(name).add(event.id);
   }
-  return new Map([...roles].map(([role, people]) => [role, [...people].map(([name, byEvent]) => {
-    const hours = [...byEvent.values()];
-    return {
-      name,
-      events: hours.length,
-      hours: hours.reduce((sum, h) => sum + (h || 0), 0),
-      missingHours: hours.filter((h) => h === null).length,
-    };
-  }).sort((a, b) => b.events - a.events || a.name.localeCompare(b.name, 'he'))]));
+  return new Map([...roles].map(([role, people]) => [role, [...people]
+    .map(([name, eventIds]) => ({ name, events: eventIds.size }))
+    .sort((a, b) => b.events - a.events || a.name.localeCompare(b.name, 'he'))]));
 }
 
 /**
@@ -117,7 +106,7 @@ export function computeTipAllocation(poolAmount, tipRules, shifts, { minShifts =
   for (const r of active) {
     if (r.rule_type === 'PERCENT') {
       const v = (amount * Number(r.value)) / 100;
-      deductions.push({ role_name: r.role_name, type: 'PERCENT', label: `${r.value}%`, amount: v });
+      deductions.push({ role_name: r.role_name, type: 'PERCENT', value: Number(r.value), label: `${r.value}%`, amount: v });
       deducted += v;
     } else if (r.rule_type === 'FIXED' && Number(r.value) > 0) {
       // Fixed amount per person × how many people hold the role (default 1).
@@ -141,7 +130,8 @@ export function computeTipAllocation(poolAmount, tipRules, shifts, { minShifts =
   }
 
   // 3. Split each role's share between the people who held it, by events
-  const roleSplits = deductions.filter((d) => d.amount > 0).map((d) => {
+  // (percent roles are listed before the pool amount is entered too)
+  const roleSplits = deductions.filter((d) => d.amount > 0 || d.value > 0).map((d) => {
     const people = roleHolders.get(roleKey(d.role_name)) || [];
     const totalEvents = people.reduce((sum, p) => sum + p.events, 0);
     return {

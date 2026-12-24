@@ -50,7 +50,7 @@ export async function fetchStaffingPlanForEvents(eventIds) {
     const ids = eventIds.slice(i, i + 100);
     rows.push(...await fetchPaged(() => supabase
       .from("EventStaffingPlan")
-      .select("id,event_id,assigned_employee_id,assigned_name,clock_in,clock_out")
+      .select("id,event_id,role_name,assigned_employee_id,assigned_name,clock_in,clock_out")
       .in("event_id", ids).order("id")));
   }
   return rows;

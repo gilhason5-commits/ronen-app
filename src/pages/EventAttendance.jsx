@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from "react";
-import { defaultClockIn } from "@/lib/clockDefaults";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -22,6 +21,15 @@ const todayStr = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD loc
 function nowTime() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+// Every worker starts one hour before the event; exceptions are edited by hand.
+// Without an event time, falls back to the given time.
+function defaultClockIn(event, fallback = "18:30") {
+  const m = /^(\d{1,2}):(\d{2})/.exec(event?.event_time || "");
+  if (!m) return fallback;
+  const mins = (Number(m[1]) * 60 + Number(m[2]) - 60 + 1440) % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, "0")}:${String(mins % 60).padStart(2, "0")}`;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
@@ -74,27 +82,24 @@ const MANAGER_ROLES = [
   { label: "מארחת", roleName: "מארחת" },
 ];
 
-// Managers: the default clock-in is shown until someone edits it.
-// The tips page applies the same fallback when it counts role holders' hours.
-
+// Who holds each role at this event, one column per role. View only: assignments
+// are made in the staffing map.
 function ManagerAttendanceSection({ event, rules, agencies, allEvents }) {
-  const queryClient = useQueryClient();
   const { data: plans = [] } = useQuery({
     queryKey: ["eventStaffingPlans", event.id],
     queryFn: () => base44.entities.EventStaffingPlan.filter({ event_id: event.id }),
     enabled: !!event,
   });
 
-  const updatePlan = useMutation({
-    mutationFn: ({ id, data }) => base44.entities.EventStaffingPlan.update(id, data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["eventStaffingPlans", event.id] }),
-    onError: (e) => toast.error(e.message),
-  });
-
   const waiterCount = useMemo(
     () => computeStaffing(event, rules, agencies, allEvents).waiterCount,
     [event, rules, agencies, allEvents]
   );
+
+  const assigned = MANAGER_ROLES.map((role) => ({
+    role,
+    plan: plans.find((p) => p.role_name === role.roleName && (p.slot || 1) === 1),
+  })).filter(({ plan }) => !!plan);
 
   return (
     <Card>
@@ -105,46 +110,26 @@ function ManagerAttendanceSection({ event, rules, agencies, allEvents }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0 overflow-x-auto">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="bg-slate-50">
-              <th className="border border-slate-200 px-1.5 py-0.5 text-center w-6">#</th>
-              <th className="border border-slate-200 px-1.5 py-0.5">עובד משובץ</th>
-              <th className="border border-slate-200 px-1.5 py-0.5">תפקיד</th>
-              <th className="border border-slate-200 px-1 py-0.5">התחלה</th>
-              <th className="border border-slate-200 px-1 py-0.5">סיום</th>
-              <th className="border border-slate-200 px-1.5 py-0.5">הערות</th>
-            </tr>
-          </thead>
-          <tbody>
-            {MANAGER_ROLES.map((role) => ({
-              role,
-              plan: plans.find((p) => p.role_name === role.roleName && (p.slot || 1) === 1),
-            }))
-              .filter(({ plan }) => !!plan)
-              .map(({ role, plan }, i) => (
-                <tr key={role.roleName}>
-                  <td className="border border-slate-200 px-1.5 py-0.5 text-center text-slate-400">{i + 1}</td>
-                  <td className="border border-slate-200 px-1.5 py-0.5 font-medium whitespace-nowrap">{plan.assigned_name || "—"}</td>
-                  <td className="border border-slate-200 px-1.5 py-0.5 font-medium whitespace-nowrap">{role.label}</td>
-                  <td className="border border-slate-200 p-0.5">
-                    <TimePicker value={plan.clock_in || defaultClockIn(event)} onChange={(v) => updatePlan.mutate({ id: plan.id, data: { clock_in: v } })} />
-                  </td>
-                  <td className="border border-slate-200 p-0.5">
-                    <TimePicker value={plan.clock_out} onChange={(v) => updatePlan.mutate({ id: plan.id, data: { clock_out: v } })} />
-                  </td>
-                  <td className="border border-slate-200 p-0.5">
-                    <Input
-                      placeholder="הערה…"
-                      className="h-10 text-base border-0 min-w-[8rem]"
-                      defaultValue={plan.note || ""}
-                      onBlur={(e) => { if (e.target.value !== (plan.note || "")) updatePlan.mutate({ id: plan.id, data: { note: e.target.value } }); }}
-                    />
-                  </td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        {assigned.length === 0 ? (
+          <div className="p-3 text-sm text-slate-400">אין בעלי תפקידים משובצים לאירוע</div>
+        ) : (
+          <table className="w-full text-sm border-collapse text-center">
+            <thead>
+              <tr className="bg-slate-50">
+                {assigned.map(({ role }) => (
+                  <th key={role.roleName} className="border border-slate-200 px-2 py-1 whitespace-nowrap">{role.label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                {assigned.map(({ role, plan }) => (
+                  <td key={role.roleName} className="border border-slate-200 px-2 py-2 font-medium whitespace-nowrap">{plan.assigned_name || "—"}</td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        )}
       </CardContent>
     </Card>
   );

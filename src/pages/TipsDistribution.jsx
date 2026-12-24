@@ -9,7 +9,7 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Coins, Lock, Unlock, History, Loader2, Trash2, Printer } from "lucide-react";
+import { Coins, Lock, Unlock, History, Loader2, Trash2, Printer, ChevronRight, ChevronLeft } from "lucide-react";
 import { toast } from "sonner";
 import { computeTipAllocation, summarizeRoleHolders, formatShekel, byTotalDesc } from "@/lib/tipsEngine";
 import { fetchStaffingPlanForEvents } from "@/lib/laborCost";
@@ -18,8 +18,12 @@ import LoadingState from "@/components/utils/LoadingState";
 
 const currentMonth = () => new Date().toLocaleDateString("sv-SE").slice(0, 7);
 
-const formatHours = (h) => (Number(h) || 0).toLocaleString("he-IL", { maximumFractionDigits: 1 });
-const hoursNote = (p) => (p.missingHours > 0 ? `חסרות שעות ב-${p.missingHours} מתוך ${p.events}` : "");
+/** 'YYYY-MM' moved by `delta` months. */
+const shiftMonth = (month, delta) => {
+  const [y, m] = month.split("-").map(Number);
+  const i = y * 12 + (m - 1) + delta;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+};
 
 const escapeHtml = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -65,7 +69,7 @@ export default function TipsDistribution() {
       const [y, m] = month.split("-").map(Number);
       const nextMonth = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
       const events = await base44.entities.Event.listWhere(
-        (q) => q.gte("event_date", `${month}-01`).lt("event_date", nextMonth), "event_date", "id,event_date,event_time");
+        (q) => q.gte("event_date", `${month}-01`).lt("event_date", nextMonth), "event_date", "id,event_date");
       return { events, plans: await fetchStaffingPlanForEvents(events.map((e) => e.id)) };
     },
     enabled: !!month,
@@ -172,6 +176,12 @@ export default function TipsDistribution() {
   const excludedCount = rows.filter((w) => !w.eligible).length;
   const shownMinShifts = rows.find((w) => w.minShifts != null)?.minShifts ?? minShifts;
 
+  const changeMonth = (value) => {
+    if (!/^\d{4}-\d{2}$/.test(value)) return;
+    setMonth(value);
+    setAmountInput("");
+  };
+
   const printTable = () => {
     const printedAt = new Date().toLocaleString("he-IL", { dateStyle: "short", timeStyle: "short" });
     const grandTotal = rows.reduce((s, w) => s + (Number(w.total) || 0), 0);
@@ -187,22 +197,21 @@ export default function TipsDistribution() {
       </tr>`).join("");
 
     const roleRows = roleSplits.map((r) => r.people.length === 0
-      ? `<tr><td class="name">${escapeHtml(r.role_name)} (${escapeHtml(r.label)})</td><td class="muted" colspan="3">ללא פירוט עובדים</td><td class="total">${formatShekel(r.amount)}</td></tr>`
+      ? `<tr><td class="name">${escapeHtml(r.role_name)} (${escapeHtml(r.label)})</td><td class="muted" colspan="2">ללא פירוט עובדים</td><td class="total">${formatShekel(r.amount)}</td></tr>`
       : r.people.map((p) => `
       <tr>
         <td class="name">${escapeHtml(r.role_name)} (${escapeHtml(r.label)})</td>
         <td>${escapeHtml(p.name)}</td>
         <td>${p.events} מתוך ${r.totalEvents}</td>
-        <td>${formatHours(p.hours)}${p.missingHours > 0 ? ` <span class="muted">(${hoursNote(p)})</span>` : ""}</td>
         <td class="total">${formatShekel(p.total)}</td>
       </tr>`).join("")).join("");
     const rolesHtml = roleRows ? `
   <h2>בעלי תפקידים</h2>
   <table>
-    <thead><tr><th>תפקיד</th><th>עובד</th><th>אירועים</th><th>שעות</th><th>סה"כ</th></tr></thead>
+    <thead><tr><th>תפקיד</th><th>עובד</th><th>אירועים</th><th>סה"כ</th></tr></thead>
     <tbody>${roleRows}</tbody>
   </table>
-  <p class="left">נשאר בקופה: ${formatShekel(summary.leftInPool)}</p>
+  ${amount > 0 ? `<p class="left">נשאר בקופה: ${formatShekel(summary.leftInPool)}</p>` : ""}
   <h2>מלצרים</h2>` : "";
 
     const html = `<!DOCTYPE html>
@@ -272,7 +281,15 @@ export default function TipsDistribution() {
           <Button variant="outline" size="sm" className="h-9" disabled={rows.length === 0} onClick={printTable}>
             <Printer className="w-4 h-4 ml-1" /> הדפסה
           </Button>
-          <Input type="month" className="h-9 w-44" value={month} onChange={(e) => { setMonth(e.target.value); setAmountInput(""); }} />
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="icon" className="h-9 w-9" aria-label="חודש קודם" title="חודש קודם" onClick={() => changeMonth(shiftMonth(month, -1))}>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+            <Input type="month" className="h-9 w-40 text-center" value={month} onChange={(e) => changeMonth(e.target.value)} />
+            <Button variant="outline" size="icon" className="h-9 w-9" aria-label="חודש הבא" title="חודש הבא" onClick={() => changeMonth(shiftMonth(month, 1))}>
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -348,12 +365,13 @@ export default function TipsDistribution() {
         </div>
       )}
 
-      {amount > 0 && !isLegacyLock && (
+      {!isLegacyLock && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-lg">בעלי תפקידים</CardTitle>
             <p className="text-xs text-slate-500">
-              החלק של כל תפקיד מתחלק לפי מספר האירועים שכל אחד עבד בו, מתוך מפת כוח האדם. השעות מוצגות לידיעה בלבד.
+              החלק של כל תפקיד מתחלק לפי מספר האירועים שכל אחד עבד בו, מתוך מפת כוח האדם.
+              {amount <= 0 && " הסכומים יחושבו אחרי שיוזן סכום הקופה."}
             </p>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
@@ -364,29 +382,25 @@ export default function TipsDistribution() {
                 <thead>
                   <tr className="border-b text-right text-slate-500">
                     <th className="p-2 pr-4">עובד</th><th className="p-2">אירועים</th>
-                    <th className="p-2">שעות</th><th className="p-2">חלק בתפקיד</th><th className="p-2">סה"כ</th>
+                    <th className="p-2">חלק בתפקיד</th><th className="p-2">סה"כ</th>
                   </tr>
                 </thead>
                 {roleSplits.map((r, i) => (
                   <tbody key={i}>
                     <tr className="border-b bg-slate-50 font-semibold">
-                      <td className="p-2 pr-4" colSpan={4}>{r.role_name} <span className="font-normal text-slate-400">({r.label})</span></td>
+                      <td className="p-2 pr-4" colSpan={3}>{r.role_name} <span className="font-normal text-slate-400">({r.label})</span></td>
                       <td className="p-2">{formatShekel(r.amount)}</td>
                     </tr>
                     {r.people.map((p) => (
                       <tr key={p.name} className="border-b">
                         <td className="p-2 pr-4">{p.name}</td>
                         <td className="p-2">{p.events} מתוך {r.totalEvents}</td>
-                        <td className="p-2">
-                          {formatHours(p.hours)}
-                          {p.missingHours > 0 && <span className="mr-2 text-xs text-amber-600">{hoursNote(p)}</span>}
-                        </td>
                         <td className="p-2">{((p.events / r.totalEvents) * 100).toLocaleString("he-IL", { maximumFractionDigits: 1 })}%</td>
                         <td className="p-2 font-bold">{formatShekel(p.total)}</td>
                       </tr>
                     ))}
                     {r.people.length === 0 && (
-                      <tr className="border-b"><td colSpan={5} className="p-2 pr-4 text-slate-400">אין עובדים משובצים לתפקיד הזה במפת כוח האדם, הסכום לא חולק לפי עובד</td></tr>
+                      <tr className="border-b"><td colSpan={4} className="p-2 pr-4 text-slate-400">אין עובדים משובצים לתפקיד הזה במפת כוח האדם, הסכום לא חולק לפי עובד</td></tr>
                     )}
                   </tbody>
                 ))}
