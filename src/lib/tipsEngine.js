@@ -2,9 +2,13 @@
 // Input: pool amount, active TipRule rows, the month's EventShift rows, and the
 // month's floor assignments (EventStaffingPlan).
 // Output: each role's share split between the people who held the role, by
-// events worked; runner/closing pay per waiter; and what stays in the pool.
+// events worked; the remainder split between all waiters by hours worked; and
+// runner/closing pay for waiters with enough shifts.
 
-// A waiter needs at least this many shifts in the month to get tips. Stored
+import { shiftHours } from "@/lib/laborCost";
+
+// A waiter needs at least this many shifts in the month to get runner and
+// closing pay (tips by hours are paid regardless). Stored
 // in the AppSetting row TIP_MIN_SHIFTS_KEY and edited in the tip rules
 // settings; 0 turns the rule off.
 export const DEFAULT_MIN_SHIFTS = 7;
@@ -25,7 +29,7 @@ export function byTotalDesc(a, b) {
     || (a.worker_name || '').localeCompare(b.worker_name || '', 'he');
 }
 
-/** Shifts of a month grouped per worker (waiters get runner and closing pay). */
+/** Shifts of a month grouped per worker (hours from the attendance clock). */
 export function summarizeWorkers(shifts) {
   const map = new Map();
   for (const s of shifts) {
@@ -36,12 +40,17 @@ export function summarizeWorkers(shifts) {
         worker_name: s.worker_name,
         agency_name: s.agency_name || '',
         shifts: 0,
+        hours: 0,
+        missingHours: 0,
         runners: 0,
         closings: 0,
       });
     }
     const w = map.get(key);
     w.shifts += 1;
+    const h = shiftHours(s);
+    w.hours += h;
+    if (!(h > 0)) w.missingHours += 1;
     if (s.is_runner) w.runners += 1;
     if (s.is_closing) w.closings += 1;
   }
@@ -89,9 +98,11 @@ export function summarizeRoleHolders(plans, events, today) {
 
 /**
  * Compute the full monthly distribution.
- * A role's share is split between its holders by events worked. Waiters get
- * runner and closing pay only, and only from `minShifts` shifts up. Whatever
- * is left stays in the pool (negative when the rules exceed it).
+ * A role's share is split between its holders by events worked. The remainder
+ * after the rules and additions is split between all waiters by hours worked.
+ * Runner and closing pay needs `minShifts` shifts; what a waiter under that
+ * would have got stays in the remainder. `balance` is negative when the rules
+ * exceed the pool.
  */
 export function computeTipAllocation(poolAmount, tipRules, shifts, { minShifts = 0, roleHolders = new Map() } = {}) {
   const amount = Number(poolAmount) || 0;
@@ -143,12 +154,21 @@ export function computeTipAllocation(poolAmount, tipRules, shifts, { minShifts =
     };
   });
 
-  const leftInPool = amount - deducted - perOccurrenceTotal;
+  // 4. Remainder split between all waiters by hours worked
+  const balance = amount - deducted - perOccurrenceTotal;
+  const remainder = Math.max(0, balance);
+  const totalHours = workers.reduce((sum, w) => sum + w.hours, 0);
+  const perHour = totalHours > 0 ? remainder / totalHours : 0;
 
   for (const w of workers) {
-    w.total = w.runnerPay + w.closingPay;
+    w.hourPay = w.hours * perHour;
+    w.total = w.hourPay + w.runnerPay + w.closingPay;
     w.breakdown = {
       shifts: w.shifts,
+      hours: w.hours,
+      missing_hours: w.missingHours,
+      per_hour: perHour,
+      hour_pay: w.hourPay,
       runners: w.runners,
       runner_pay: w.runnerPay,
       closings: w.closings,
@@ -160,7 +180,7 @@ export function computeTipAllocation(poolAmount, tipRules, shifts, { minShifts =
   workers.sort(byTotalDesc);
 
   return {
-    deductions, deducted, perOccurrenceTotal, leftInPool, roleSplits, workers,
+    deductions, deducted, perOccurrenceTotal, balance, remainder, totalHours, perHour, roleSplits, workers,
     minShifts, excludedCount: workers.length - eligible.length,
   };
 }

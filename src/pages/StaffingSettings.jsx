@@ -425,7 +425,7 @@ function TipRulesTab() {
             <Plus className="w-4 h-4 ml-1" /> הוסף חוק
           </Button>
         </CardTitle>
-        <p className="text-sm text-slate-500">החלק של כל תפקיד מתחלק בין מי שעבד בו, לפי מספר האירועים. היתרה אחרי כל החוקים נשארת בקופה.</p>
+        <p className="text-sm text-slate-500">החלק של כל תפקיד מתחלק בין מי שעבד בו, לפי מספר האירועים. היתרה אחרי כל החוקים מתחלקת בין כל המלצרים לפי שעות עבודה.</p>
       </CardHeader>
       <CardContent className="p-0">
         <TipMinShiftsSetting />
