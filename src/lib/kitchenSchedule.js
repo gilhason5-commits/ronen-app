@@ -94,20 +94,33 @@ export function isPotWashStation(station) {
   return (station || "").includes("שטיפת סירים");
 }
 
+// Arrival by guest count, shared by pot washers and dishwashers.
+export function washArrivalByGuests(guests) {
+  return guests <= 100 ? "14:00" : guests <= 200 ? "13:00" : "12:00";
+}
+
+// Dishwashers (מדיח) arrive by the same guest-count standard and keep their
+// own finish time. Applies from this date on, so past days keep the fixed
+// arrival they were worked with. A dishwasher with no default hours (the
+// third one, big events only) isn't affected.
+export const DISHWASHER_ARRIVAL_FROM = "2026-12-31";
+export function isDishwasherStation(station) {
+  return (station || "").trim() === "מדיח";
+}
+
 export function potWashDefaultHours({ date, guests, hasEvent, fridayHadEvent, dayLabel }) {
   const clockOut = date.getDay() === 4 ? "03:00" : "02:00";
   if ((dayLabel || "").includes("הכנות")) return { clockIn: "10:00", clockOut };
   if (date.getDay() === 0 && fridayHadEvent) return { clockIn: "11:00", clockOut };
   if (!hasEvent) return { clockIn: "", clockOut: "" };
-  const clockIn = guests <= 100 ? "14:00" : guests <= 200 ? "13:00" : "12:00";
-  return { clockIn, clockOut };
+  return { clockIn: washArrivalByGuests(guests), clockOut };
 }
 
 // Hours a kitchen/ops roster cell shows when nothing is saved for it — the
 // staffing map's grid and the labour-cost report both use this. Fixed weekly
 // hours (e.g. every Friday 07:00–11:00) win; then big-event hours on days
 // with at least min_guests guests; pot washers follow their guest-count
-// standard; everyone else gets their default hours on event days only.
+// standard; dishwashers arrive by guest count too; everyone else gets their default hours on event days only.
 //   eventDaySet: Set of YYYY-MM-DD with a (non-cancelled) event
 //   guestsByDay: Map YYYY-MM-DD → staffing guest count
 //   dayLabelOf:  YYYY-MM-DD → the day-name row label for this roster group
@@ -130,6 +143,9 @@ export function rosterDefaultHours(member, d, { eventDaySet, guestsByDay, dayLab
     });
   }
   if (!eventDaySet.has(ds)) return { clockIn: "", clockOut: "" };
+  if (isDishwasherStation(member.station) && member.default_clock_in && ds >= DISHWASHER_ARRIVAL_FROM) {
+    return { clockIn: washArrivalByGuests(guestsByDay.get(ds) || 0), clockOut: member.default_clock_out ?? "" };
+  }
   return { clockIn: member.default_clock_in ?? "", clockOut: member.default_clock_out ?? "" };
 }
 

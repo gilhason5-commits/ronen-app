@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { FORMAT_LABELS, FORMAT_OPTIONS, isWaiterEmployee } from "@/lib/staffingEngine";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { formatTimeDigits, isPotWashStation } from "@/lib/kitchenSchedule";
+import { formatTimeDigits, isPotWashStation, isDishwasherStation } from "@/lib/kitchenSchedule";
 import { useTipMinShifts, saveTipMinShifts, TIP_MIN_SHIFTS_QUERY_KEY } from "@/lib/tipSettings";
 import { MAX_MIN_SHIFTS } from "@/lib/tipsEngine";
 
@@ -541,7 +541,7 @@ function WeeklyHoursEditor({ member, editing, onChange }) {
       <span>קבוע:</span>
       {days.map((d) => (
         <Badge key={d} variant="outline" className="gap-1 font-normal">
-          יום {WEEKDAY_LABELS[d]} {weekly[d].in}–{weekly[d].out}
+          יום {WEEKDAY_LABELS[d]} {weekly[d].in || weekly[d].out ? `${weekly[d].in}–${weekly[d].out}` : "לא עובד"}
           {editing && (
             <button type="button" className="text-red-500" onClick={() => remove(d)}><X className="w-3 h-3" /></button>
           )}
@@ -700,6 +700,11 @@ function KitchenRosterTab({ group = "kitchen", title = "צוות מטבח", desc
                 {isPotWashStation(station) && (
                   <p className="text-xs text-slate-600 mb-2">
                     השעות בלוח נקבעות לפי כמות הסועדים, לא לפי השעות שכאן: עד 100 כניסה ב-14:00, עד 200 ב-13:00, מעל 200 ב-12:00. סיום 02:00, בחמישי 03:00. ראשון אחרי אירוע בשישי 11:00, יום הכנות 10:00.
+                  </p>
+                )}
+                {isDishwasherStation(station) && (
+                  <p className="text-xs text-slate-600 mb-2">
+                    שעת הכניסה בלוח נקבעת לפי כמות הסועדים, לא לפי השעה שכאן: עד 100 ב-14:00, עד 200 ב-13:00, מעל 200 ב-12:00. שעת היציאה לפי מה שרשום כאן. מי שמוגדרות לו שעות לאירוע גדול בלבד עובד לפיהן.
                   </p>
                 )}
                 <div className="space-y-1">
