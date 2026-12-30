@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { FORMAT_LABELS, FORMAT_OPTIONS, isWaiterEmployee } from "@/lib/staffingEngine";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
-import { formatTimeDigits } from "@/lib/kitchenSchedule";
+import { formatTimeDigits, isPotWashStation } from "@/lib/kitchenSchedule";
 import { useTipMinShifts, saveTipMinShifts, TIP_MIN_SHIFTS_QUERY_KEY } from "@/lib/tipSettings";
 import { MAX_MIN_SHIFTS } from "@/lib/tipsEngine";
 
@@ -566,6 +566,48 @@ function WeeklyHoursEditor({ member, editing, onChange }) {
   );
 }
 
+// Hours that replace the member's usual hours on days with at least
+// min_guests guests (e.g. IAN on cleaning, 18:00–00:01 from 201 guests).
+function LargeEventHoursEditor({ member, editing, onChange }) {
+  const big = member.large_event_hours;
+  const [guests, setGuests] = useState(big?.min_guests ?? "");
+  const [clockIn, setClockIn] = useState(big?.in ?? "");
+  const [clockOut, setClockOut] = useState(big?.out ?? "");
+
+  const save = () => {
+    const min_guests = parseInt(guests, 10);
+    const inF = formatTimeDigits(clockIn);
+    const outF = formatTimeDigits(clockOut);
+    if (!(min_guests > 0) || (!inF && !outF)) {
+      toast.error("יש למלא מספר סועדים ושעות");
+      return;
+    }
+    onChange({ min_guests, in: inF, out: outF });
+  };
+
+  return (
+    <div className="flex items-center gap-1.5 flex-wrap pr-7 pb-1 text-xs text-slate-600">
+      <span>אירוע גדול:</span>
+      {big && (
+        <Badge variant="outline" className="gap-1 font-normal">
+          מ-{big.min_guests} סועדים {big.in}–{big.out}
+          {editing && (
+            <button type="button" className="text-red-500" onClick={() => onChange(null)}><X className="w-3 h-3" /></button>
+          )}
+        </Badge>
+      )}
+      {editing && (
+        <>
+          <Input type="number" min="1" className="h-7 w-20" placeholder="מ-סועדים" value={guests} onChange={(e) => setGuests(e.target.value)} />
+          <Input className="h-7 w-16" placeholder="כניסה" value={clockIn} onChange={(e) => setClockIn(e.target.value)} />
+          <Input className="h-7 w-16" placeholder="יציאה" value={clockOut} onChange={(e) => setClockOut(e.target.value)} />
+          <Button size="sm" variant="outline" className="h-7" onClick={save}><Check className="w-3 h-3" /></Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------- kitchen roster tab ----------
 // group distinguishes two independent weekly tables on מפת כוח אדם: the
 // original "kitchen" roster (cooking/prep/pot-washing) and the newer "ops"
@@ -655,6 +697,11 @@ function KitchenRosterTab({ group = "kitchen", title = "צוות מטבח", desc
                 <CardTitle className="text-lg">{station}</CardTitle>
               </CardHeader>
               <CardContent>
+                {isPotWashStation(station) && (
+                  <p className="text-xs text-slate-600 mb-2">
+                    השעות בלוח נקבעות לפי כמות הסועדים, לא לפי השעות שכאן: עד 100 כניסה ב-14:00, עד 200 ב-13:00, מעל 200 ב-12:00. סיום 02:00, בחמישי 03:00. ראשון אחרי אירוע בשישי 11:00, יום הכנות 10:00.
+                  </p>
+                )}
                 <div className="space-y-1">
                   {stationMembers.map((m, i) => (
                     <div key={m.id}>
@@ -686,8 +733,8 @@ function KitchenRosterTab({ group = "kitchen", title = "צוות מטבח", desc
                       <Button
                         size="icon"
                         variant="ghost"
-                        className={`h-6 w-6 shrink-0 ${Object.keys(m.weekly_hours || {}).length ? "text-emerald-600" : "text-slate-400"}`}
-                        title="שעות קבועות שבועיות"
+                        className={`h-6 w-6 shrink-0 ${Object.keys(m.weekly_hours || {}).length || m.large_event_hours ? "text-emerald-600" : "text-slate-400"}`}
+                        title="שעות קבועות ושעות לאירוע גדול"
                         onClick={() => setWeeklyOpenId(weeklyOpenId === m.id ? null : m.id)}
                       >
                         <CalendarClock className="w-3.5 h-3.5" />
@@ -700,6 +747,13 @@ function KitchenRosterTab({ group = "kitchen", title = "צוות מטבח", desc
                         member={m}
                         editing={weeklyOpenId === m.id}
                         onChange={(weekly_hours) => crud.update.mutate({ id: m.id, data: { weekly_hours } })}
+                      />
+                    )}
+                    {(weeklyOpenId === m.id || m.large_event_hours) && (
+                      <LargeEventHoursEditor
+                        member={m}
+                        editing={weeklyOpenId === m.id}
+                        onChange={(large_event_hours) => crud.update.mutate({ id: m.id, data: { large_event_hours } })}
                       />
                     )}
                     </div>
